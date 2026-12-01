@@ -20,6 +20,7 @@ const bidsRouter = require('./routes/bids');
 const purchaseOrdersRouter = require('./routes/purchaseOrders');
 const reportsRouter = require('./routes/reports');
 const teamLeadershipRouter = require('./routes/teamLeadership');
+const vaultRouter = require('./routes/vault');
 const { validatePg5Schema, recordSchemaRevision } = require('./services/schemaReadiness');
 
 const app = express();
@@ -87,6 +88,7 @@ app.use('/api/bids', requireAuth, requireRole('admin', 'team_leader', 'officer')
 app.use('/api/purchase-orders', requireAuth, requireRole('admin', 'team_leader', 'officer'), purchaseOrdersRouter);
 app.use('/api/reports', requireAuth, requireRole('admin', 'team_leader'), reportsRouter);
 app.use('/api/team-leadership', requireAuth, requireRole('admin', 'team_leader', 'officer'), teamLeadershipRouter);
+app.use('/api/vault', requireAuth, requireRole('admin', 'team_leader', 'officer'), vaultRouter);
 
 // Manual SLA check trigger (team_leader only)
 app.post('/api/sla-check', requireAuth, requireRole('team_leader'), async (req, res) => {
@@ -344,6 +346,15 @@ async function start() {
         await pool.query(pg5Migration);
         await validatePg5Schema(pool);
         await recordSchemaRevision(pool);
+        const v6Migration = fs.readFileSync(
+            path.join(__dirname, 'db', 'migrate-v6-vault-dossier.sql'),
+            'utf8'
+        );
+        await pool.query(v6Migration);
+        await pool.query(
+            `INSERT INTO schema_migrations(revision) VALUES('v6-vault-dossier')
+             ON CONFLICT (revision) DO NOTHING`
+        );
         console.log('✅ Migrations applied');
     } catch (err) {
         console.error('❌ Migration failed:', err.message);

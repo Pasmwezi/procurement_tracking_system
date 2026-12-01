@@ -1191,6 +1191,12 @@ async function viewFileDetail(id) {
             `).join('') : '<div style="font-size:0.88rem; color:var(--text-muted);">No PG-5 gate reviews recorded for this file yet.</div>'}
         </div>`;
 
+        // ===== Document Vault (SHA-256) & Audit Dossier panel =====
+        if (typeof window.renderVaultSectionHtml === 'function') {
+            html += window.renderVaultSectionHtml(f.id);
+            setTimeout(() => window.loadVaultAttachments && window.loadVaultAttachments(f.id), 0);
+        }
+
         // ===== Timeline section with toggle =====
         // Determine canAdvanceCurrent from step data
         let canAdvanceCurrent = false;
