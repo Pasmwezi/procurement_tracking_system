@@ -1191,6 +1191,12 @@ async function viewFileDetail(id) {
             `).join('') : '<div style="font-size:0.88rem; color:var(--text-muted);">No PG-5 gate reviews recorded for this file yet.</div>'}
         </div>`;
 
+        // ===== Policy Rulepack Readiness & Compliance Controls =====
+        if (typeof window.renderPolicyReadinessHtml === 'function') {
+            html += window.renderPolicyReadinessHtml(f.id);
+            setTimeout(() => window.loadPolicyReadiness && window.loadPolicyReadiness(f.id), 0);
+        }
+
         // ===== Document Vault (SHA-256) & Audit Dossier panel =====
         if (typeof window.renderVaultSectionHtml === 'function') {
             html += window.renderVaultSectionHtml(f.id);

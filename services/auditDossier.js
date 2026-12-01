@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { getActiveRulepack, evaluateFileCompliance } = require('./policyRulepacks');
 
 function esc(value) {
     if (value === null || value === undefined) return '';
@@ -46,6 +47,8 @@ async function buildFileDossier(db, fileId, generatedBy) {
         bidsRes,
         contractsRes,
         attachmentsRes,
+        checklistRes,
+        activeRulepack,
         auditRes
     ] = await Promise.all([
         db.query(
@@ -101,6 +104,14 @@ async function buildFileDossier(db, fileId, generatedBy) {
             [fileId]
         ),
         db.query(
+            `SELECT c.*, u.display_name AS updated_by_name
+             FROM file_checklist_items c
+             LEFT JOIN users u ON u.id = c.updated_by
+             WHERE c.file_id = $1`,
+            [fileId]
+        ),
+        getActiveRulepack(db),
+        db.query(
             `SELECT a.id, a.action, a.entity_type, a.entity_id, a.old_value, a.new_value,
                     a.ip_address, a.created_at, u.display_name AS user_name
              FROM audit_log a
@@ -114,6 +125,14 @@ async function buildFileDossier(db, fileId, generatedBy) {
             [fileId]
         )
     ]);
+
+    const policyReadiness = evaluateFileCompliance({
+        file,
+        reviews: [...reviewsRes.rows].reverse(),
+        attachments: attachmentsRes.rows,
+        checklistStates: checklistRes.rows,
+        rulepack: activeRulepack
+    });
 
     let triageMissingDocs = [];
     let triageHistory = [];
@@ -144,6 +163,7 @@ async function buildFileDossier(db, fileId, generatedBy) {
         bids: bidsRes.rows,
         contracts: contractsRes.rows,
         attachments: attachmentsRes.rows,
+        policy_readiness: policyReadiness,
         audit_log: auditRes.rows
     };
 
@@ -238,6 +258,20 @@ function renderDossierHtml(dossier) {
             <td><code>${esc(a.new_value ? JSON.stringify(a.new_value).slice(0, 200) : '—')}</code></td>
         </tr>`);
 
+    const pr = dossier.policy_readiness;
+    const policySection = pr ? section('9. Policy Rulepack Readiness & Compliance Checklist', `
+        <p><strong>Rulepack:</strong> ${esc(pr.rulepack.name)} (<code>${esc(pr.rulepack.slug)}@${esc(pr.rulepack.version)}</code>) ·
+           <strong>Readiness:</strong> ${esc(pr.readiness_percent)}% (${esc(pr.passed_checks)}/${esc(pr.total_checks)}) ·
+           <strong>Status:</strong> ${esc(pr.overall_status)}</p>
+        ${table(['Control', 'Status', 'Verified By / Updated', 'Note'], (pr.checklist || []).map(c => `
+            <tr>
+                <td>${esc(c.label)}</td>
+                <td><strong>${esc(c.status)}</strong></td>
+                <td>${esc(c.updated_by_name || '—')}<br><small>${fmtDate(c.updated_at)}</small></td>
+                <td>${esc(c.note || '—')}</td>
+            </tr>`), 'No checklist items configured.')}
+    `) : '';
+
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -302,6 +336,7 @@ ${section('5. Bids & Evaluation', `${f.basis_of_selection ? `<p><strong>Basis of
 ${section('6. Contracts, POs & Invoices', table(['Contract #', 'Contractor', 'Term', 'Options', 'POs / Invoices'], contractRows, 'No contracts recorded.'))}
 ${section('7. Document Vault Manifest (SHA-256)', table(['Category', 'Filename & Version', 'Size', 'SHA-256 Checksum', 'Uploaded'], attachmentRows, 'No vault documents uploaded.'))}
 ${section('8. Audit Trail', table(['Timestamp', 'User', 'Action', 'Entity', 'Details'], auditRows, 'No audit log entries recorded.'))}
+${policySection}
 </body>
 </html>`;
 }

@@ -91,6 +91,7 @@ async function uploadVaultAttachment(event, fileId) {
         if (notesEl) notesEl.value = '';
         showToast(`Uploaded ${data.original_filename} (v${data.version})`);
         loadVaultAttachments(fileId);
+        loadPolicyReadiness(fileId);
     } catch (err) {
         showToast(err.message, 'error');
     }
@@ -125,6 +126,7 @@ async function deleteVaultAttachment(attachmentId, fileId) {
         await api(`/api/vault/attachments/${attachmentId}`, { method: 'DELETE' });
         showToast('Document removed from vault');
         loadVaultAttachments(fileId);
+        loadPolicyReadiness(fileId);
     } catch (err) {
         showToast(err.message, 'error');
     }
@@ -157,6 +159,111 @@ async function downloadAuditDossier(fileId, format = 'html') {
     }
 }
 
+// ===== Policy Rulepack Readiness & Compliance Checklist =====
+function renderPolicyReadinessHtml(fileId) {
+    return `
+    <div style="margin: 20px 0 24px; padding: 16px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-tertiary);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+                <h3 style="margin:0; font-size:1rem; color:var(--text-primary);">Policy Rulepack Readiness &amp; Compliance Controls</h3>
+                <div id="policyRulepackMeta_${fileId}" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">Evaluating active policy rulepack...</div>
+            </div>
+            <span id="policyReadinessBadge_${fileId}" class="badge">—</span>
+        </div>
+        <div id="policyReadinessBody_${fileId}" style="font-size:0.88rem; color:var(--text-muted);">Loading compliance checks...</div>
+    </div>`;
+}
+
+async function loadPolicyReadiness(fileId) {
+    const body = document.getElementById(`policyReadinessBody_${fileId}`);
+    const meta = document.getElementById(`policyRulepackMeta_${fileId}`);
+    const badge = document.getElementById(`policyReadinessBadge_${fileId}`);
+    if (!body) return;
+    try {
+        const r = await api(`/api/policy/files/${fileId}/readiness`);
+        if (meta) {
+            meta.textContent = `${r.rulepack.name} (${r.rulepack.slug}@${r.rulepack.version}) · ${r.passed_checks}/${r.total_checks} controls satisfied`;
+        }
+        if (badge) {
+            badge.textContent = `${r.readiness_percent}% · ${r.overall_status.replace(/_/g, ' ')}`;
+            badge.style.background = r.overall_status === 'ready'
+                ? 'var(--success)'
+                : (r.overall_status === 'attention_required' ? 'var(--danger)' : 'var(--warning)');
+            badge.style.color = '#fff';
+        }
+        const canWaive = currentUser && ['admin', 'team_leader'].includes(currentUser.role);
+        const gateChips = (r.gates || []).map(g => `
+            <span class="badge" style="margin:0 6px 6px 0; background:${g.satisfied ? 'rgba(16,185,129,0.16)' : (g.attention ? 'rgba(239,68,68,0.16)' : 'rgba(245,158,11,0.16)')}; color:${g.satisfied ? 'var(--success)' : (g.attention ? 'var(--danger)' : 'var(--warning)')};">
+                ${g.satisfied ? '✓' : '○'} ${escapeHtml(g.gate)} (${escapeHtml(g.status)})
+            </span>
+        `).join('');
+        const vaultChips = (r.vault_evidence || []).map(v => `
+            <span class="badge" style="margin:0 6px 6px 0; background:${v.present ? 'rgba(16,185,129,0.16)' : 'rgba(148,163,184,0.16)'}; color:${v.present ? 'var(--success)' : 'var(--text-muted)'};">
+                ${v.present ? '✓' : '○'} ${escapeHtml(v.category)} (${v.count})
+            </span>
+        `).join('');
+        const checklistRows = (r.checklist || []).map(c => `
+            <div style="padding:8px 10px; border:1px solid var(--border-color); border-radius:var(--radius); margin-bottom:6px; background:var(--bg-secondary); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div style="flex:1; min-width:220px;">
+                    <div style="color:var(--text-primary); font-weight:500;">${c.satisfied ? '✓' : '○'} ${escapeHtml(c.label)}</div>
+                    ${c.note ? `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">Note: ${escapeHtml(c.note)}</div>` : ''}
+                </div>
+                <select class="select-input" style="max-width:150px;" onchange="updatePolicyChecklistItem(${fileId}, '${escapeHtml(c.key)}', this.value, this)">
+                    <option value="pending" ${c.status === 'pending' ? 'selected' : ''}>Pending</option>
+                    <option value="verified" ${c.status === 'verified' ? 'selected' : ''}>Verified</option>
+                    <option value="na" ${c.status === 'na' ? 'selected' : ''}>N/A</option>
+                    ${canWaive ? `<option value="waived" ${c.status === 'waived' ? 'selected' : ''}>Waived</option>` : ''}
+                </select>
+            </div>
+        `).join('');
+
+        body.innerHTML = `
+            <div style="height:8px; background:var(--bg-secondary); border-radius:999px; overflow:hidden; margin-bottom:12px;">
+                <div style="height:100%; width:${r.readiness_percent}%; background:${r.overall_status === 'ready' ? 'var(--success)' : 'var(--accent)'}; transition:width 0.2s;"></div>
+            </div>
+            <div style="margin-bottom:10px;">
+                <div style="font-size:0.78rem; text-transform:uppercase; color:var(--text-muted); margin-bottom:4px;">Required Gate Reviews</div>
+                <div>${gateChips || '<span style="color:var(--text-muted);">None</span>'}</div>
+            </div>
+            <div style="margin-bottom:12px;">
+                <div style="font-size:0.78rem; text-transform:uppercase; color:var(--text-muted); margin-bottom:4px;">Required Vault Evidence</div>
+                <div>${vaultChips || '<span style="color:var(--text-muted);">None</span>'}</div>
+            </div>
+            <div>
+                <div style="font-size:0.78rem; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Compliance Controls</div>
+                ${checklistRows || '<div style="color:var(--text-muted);">No checklist controls configured.</div>'}
+            </div>
+        `;
+    } catch (err) {
+        body.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function updatePolicyChecklistItem(fileId, itemKey, status, selectEl) {
+    let note = null;
+    if (status === 'waived') {
+        note = window.prompt('Enter required waiver rationale:');
+        if (!note || !note.trim()) {
+            loadPolicyReadiness(fileId);
+            return;
+        }
+    }
+    try {
+        await api(`/api/policy/files/${fileId}/checklist/${encodeURIComponent(itemKey)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ status, note })
+        });
+        showToast(`Control updated to "${status}"`);
+        loadPolicyReadiness(fileId);
+    } catch (err) {
+        if (selectEl) loadPolicyReadiness(fileId);
+        showToast(err.message, 'error');
+    }
+}
+
+window.renderPolicyReadinessHtml = renderPolicyReadinessHtml;
+window.loadPolicyReadiness = loadPolicyReadiness;
+window.updatePolicyChecklistItem = updatePolicyChecklistItem;
 window.renderVaultSectionHtml = renderVaultSectionHtml;
 window.loadVaultAttachments = loadVaultAttachments;
 window.uploadVaultAttachment = uploadVaultAttachment;

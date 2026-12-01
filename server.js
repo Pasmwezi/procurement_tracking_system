@@ -21,7 +21,9 @@ const purchaseOrdersRouter = require('./routes/purchaseOrders');
 const reportsRouter = require('./routes/reports');
 const teamLeadershipRouter = require('./routes/teamLeadership');
 const vaultRouter = require('./routes/vault');
+const policyRouter = require('./routes/policy');
 const { validatePg5Schema, recordSchemaRevision } = require('./services/schemaReadiness');
+const { ensureDefaultRulepack } = require('./services/policyRulepacks');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -89,6 +91,7 @@ app.use('/api/purchase-orders', requireAuth, requireRole('admin', 'team_leader',
 app.use('/api/reports', requireAuth, requireRole('admin', 'team_leader'), reportsRouter);
 app.use('/api/team-leadership', requireAuth, requireRole('admin', 'team_leader', 'officer'), teamLeadershipRouter);
 app.use('/api/vault', requireAuth, requireRole('admin', 'team_leader', 'officer'), vaultRouter);
+app.use('/api/policy', requireAuth, requireRole('admin', 'team_leader', 'officer'), policyRouter);
 
 // Manual SLA check trigger (team_leader only)
 app.post('/api/sla-check', requireAuth, requireRole('team_leader'), async (req, res) => {
@@ -353,6 +356,16 @@ async function start() {
         await pool.query(v6Migration);
         await pool.query(
             `INSERT INTO schema_migrations(revision) VALUES('v6-vault-dossier')
+             ON CONFLICT (revision) DO NOTHING`
+        );
+        const v7Migration = fs.readFileSync(
+            path.join(__dirname, 'db', 'migrate-v7-policy-rulepacks.sql'),
+            'utf8'
+        );
+        await pool.query(v7Migration);
+        await ensureDefaultRulepack(pool);
+        await pool.query(
+            `INSERT INTO schema_migrations(revision) VALUES('v7-policy-rulepacks')
              ON CONFLICT (revision) DO NOTHING`
         );
         console.log('✅ Migrations applied');
