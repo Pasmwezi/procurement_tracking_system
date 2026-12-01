@@ -332,10 +332,69 @@ async function loadBriefingsAndChasing() {
                 </div>
             `;
         }
+        loadCapacityForecast();
     } catch (err) {
         if (chasingEl) chasingEl.textContent = err.message;
     }
 }
+
+// ===== Horizon 4: Capacity Forecast & Audit Chain Verification =====
+async function loadCapacityForecast() {
+    const body = document.getElementById('tlForecastBody');
+    if (!body) return;
+    try {
+        const f = await api('/api/intelligence/forecast');
+        const recParts = ['PG-2', 'PG-3', 'PG-4']
+            .map(lvl => f.recommended_next_assignee?.[lvl]
+                ? `<strong>${lvl}:</strong> ${escapeHtml(f.recommended_next_assignee[lvl].officer_name)} (${f.recommended_next_assignee[lvl].utilization_percent}%)`
+                : null)
+            .filter(Boolean);
+        const rows = (f.officer_capacity || []).map(o => {
+            const barColor = o.load_band === 'overloaded'
+                ? 'var(--danger)'
+                : (o.load_band === 'elevated' ? 'var(--warning)' : 'var(--success)');
+            const width = Math.min(100, o.utilization_percent);
+            return `
+            <div style="margin-bottom:8px; padding:8px 10px; border:1px solid var(--border-color); border-radius:var(--radius); background:var(--bg-secondary);">
+                <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.85rem;">
+                    <span><strong>${escapeHtml(o.officer_name)}</strong> (${escapeHtml(o.classification)}) · ${o.active_files} active (${o.overdue_files} overdue)</span>
+                    <span class="badge" style="background:${barColor}; color:#fff;">${o.utilization_percent}% · ${escapeHtml(o.load_band)}</span>
+                </div>
+                <div style="height:6px; background:var(--bg-tertiary); border-radius:999px; overflow:hidden; margin-top:6px;">
+                    <div style="height:100%; width:${width}%; background:${barColor};"></div>
+                </div>
+            </div>`;
+        }).join('');
+
+        body.innerHTML = `
+            <div style="margin-bottom:10px; font-size:0.84rem;">
+                <strong>Next-File Recommendations:</strong> ${recParts.length ? recParts.join(' · ') : 'No classified officers yet'} ·
+                <strong>Due in 14d/30d:</strong> ${f.summary.upcoming_14d_deadlines} / ${f.summary.upcoming_30d_deadlines}
+            </div>
+            ${rows || '<p class="form-hint">No active officers in scope.</p>'}
+        `;
+    } catch (err) {
+        body.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function verifyAuditChainNow() {
+    const statusEl = document.getElementById('tlAuditChainStatus');
+    if (statusEl) statusEl.textContent = 'Verifying SHA-256 audit chain...';
+    try {
+        const v = await api('/api/intelligence/audit-chain/verify');
+        if (statusEl) {
+            statusEl.innerHTML = v.valid
+                ? `<span class="badge" style="background:var(--success); color:#fff;">AUDIT CHAIN VALID</span> <span style="margin-left:6px;">${v.total_chained} hash-chained entries verified (${v.legacy_unchained} legacy pre-v11 entries).${v.head_hash ? ` Head: <code>${escapeHtml(v.head_hash.slice(0, 16))}…</code>` : ''}</span>`
+                : `<span class="badge" style="background:var(--danger); color:#fff;">TAMPER DETECTED</span> <span style="margin-left:6px;">Broken at audit_log #${escapeHtml(v.broken_at_id)} (${escapeHtml(v.reason)})</span>`;
+        }
+    } catch (err) {
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--danger);">${escapeHtml(err.message)}</span>`;
+    }
+}
+
+window.loadCapacityForecast = loadCapacityForecast;
+window.verifyAuditChainNow = verifyAuditChainNow;
 
 async function triggerChasingDispatch(dryRun = true) {
     try {
