@@ -184,6 +184,7 @@
                     </svg>
                 </button>
                 <h1 class="page-title" id="pageTitle">Dashboard</h1>
+                <span id="envBadge" style="display:none; margin-left:10px; padding:3px 9px; border-radius:999px; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; background:#b45309; color:#fff;">DEV</span>
             </div>
             <div class="header-right">
                 <button class="btn-notification" id="btnHeaderNotif" aria-label="View notifications" data-roles="admin team_leader officer">
@@ -748,9 +749,22 @@
             </div>
 
             <div class="card" style="margin-top:20px;padding:20px;">
-                <h2>PG-5 Review Queue</h2>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                    <h2 style="margin:0;">PG-5 Review Queue</h2>
+                    <select id="tlReviewFilterStatus" class="select-input" aria-label="Filter reviews by status" style="max-width:220px;">
+                        <option value="">All statuses</option>
+                        <option value="active">Open / In progress</option>
+                        <option value="submitted">Submitted</option>
+                        <option value="reviewing">Reviewing</option>
+                        <option value="returned">Returned</option>
+                        <option value="resubmitted">Resubmitted</option>
+                        <option value="conditionally cleared">Conditionally cleared</option>
+                        <option value="cleared">Cleared</option>
+                        <option value="escalated">Escalated</option>
+                    </select>
+                </div>
                 <p class="form-hint">Strategy, pre-solicitation, addendum, evaluation approach, pre-award, amendment, change order, extension of time, payment/holdback, close-out and other gates.</p>
-                <div class="files-table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Officer</th><th>Gate</th><th>Status</th><th>Updated</th></tr></thead><tbody id="tlReviewsBody"></tbody></table></div>
+                <div class="files-table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Officer</th><th>Gate</th><th>Status</th><th>Notes</th><th>Updated</th></tr></thead><tbody id="tlReviewsBody"></tbody></table></div>
             </div>
 
             <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
@@ -768,10 +782,18 @@
             </div>
 
             <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
-                <h2>Business-owner Actions</h2>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+                    <h2 style="margin:0;">Business-owner Actions</h2>
+                    <select id="tlActionFilterStatus" class="select-input" aria-label="Filter owner actions" style="max-width:180px;">
+                        <option value="open">Open only</option>
+                        <option value="all">All actions</option>
+                        <option value="completed">Completed</option>
+                    </select>
+                </div>
                 <form id="formOwnerAction" class="form-grid">
                     <input id="tlBusinessOwner" class="text-input" placeholder="Business owner" required>
                     <select id="tlActionTeam" class="select-input" aria-label="Team" required></select>
+                    <select id="tlActionFile" class="select-input" aria-label="Linked file (optional)"><option value="">No linked file (optional)</option></select>
                     <input id="tlActionMonth" class="text-input" type="month" required>
                     <input id="tlOwnerAction" class="text-input" placeholder="Action" required>
                     <input id="tlOwnerActionDue" class="text-input" type="date">
@@ -1916,12 +1938,33 @@
         </div>
     </div>
 
+    <!-- PG-5 Review Note Modal -->
+    <div class="modal-overlay" id="modalPg5Note">
+        <div class="modal" style="max-width:500px;">
+            <div class="modal-header">
+                <h2 id="pg5NoteModalTitle">Update PG-5 Review</h2>
+                <button class="btn-close" id="btnClosePg5Note">&times;</button>
+            </div>
+            <form id="formPg5NoteModal" class="modal-body">
+                <p id="pg5NoteModalPrompt" class="form-hint" style="margin-bottom:12px;"></p>
+                <div class="form-group">
+                    <label for="pg5NoteInput">Note</label>
+                    <textarea id="pg5NoteInput" class="text-input" rows="4" placeholder="Enter decision or resubmission note..."></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" id="btnCancelPg5Note">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="btnSubmitPg5Note">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Toast Container -->
     <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
 
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="/vendor/xlsx.full.min.js"></script>
     <script src="/js/clientPayloads.js?v=1.0"></script>
-    <script src="/js/app.js?v=5.2"></script>
+    <script src="/js/app.js?v=5.3"></script>
     <script src="/js/workspace.js"></script>
 </body>
 

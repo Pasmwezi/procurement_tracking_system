@@ -1,6 +1,16 @@
 const nodemailer = require('nodemailer');
 const pool = require('../db/pool');
 
+function escapeEmailHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
 // SMTP setting keys stored in app_settings
 const SMTP_KEYS = [
     'smtp_server_name',
@@ -103,6 +113,10 @@ async function createTransporter(settings) {
  * Send an email. Returns true on success, throws on failure.
  */
 async function sendEmail(to, subject, html, db = pool) {
+    if (String(process.env.DISABLE_OUTBOUND_EMAIL || '').toLowerCase() === 'true') {
+        console.log(`[Email] Outbound email disabled by DISABLE_OUTBOUND_EMAIL (suppressed to=${to}).`);
+        return false;
+    }
     const settings = await getSmtpSettings(db);
     if (!settings) {
         console.log('[Email] SMTP not configured, skipping email.');
@@ -171,11 +185,11 @@ async function sendOverdueEmail(officerEmail, officerName, prNumber, title, step
             </p>
             <div style="background: rgba(0, 0, 0, 0.2); border: 1px solid #2b2b40; border-radius: 8px; padding: 20px; margin-bottom: 20px;">
                 <table style="width: 100%; border-collapse: collapse; color: #ffffff;">
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PR NUMBER</td><td style="padding: 6px 0; font-weight: 600;">${prNumber}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">FILE TITLE</td><td style="padding: 6px 0; font-weight: 600;">${title}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">CURRENT STEP</td><td style="padding: 6px 0; font-weight: 600;">${stepName}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">OFFICER</td><td style="padding: 6px 0; font-weight: 600;">${officerName}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">DAYS OVERDUE</td><td style="padding: 6px 0; font-weight: 700; color: #f1416c;">${daysOverdue} days</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PR NUMBER</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(prNumber)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">FILE TITLE</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(title)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">CURRENT STEP</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(stepName)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">OFFICER</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(officerName)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">DAYS OVERDUE</td><td style="padding: 6px 0; font-weight: 700; color: #f1416c;">${escapeEmailHtml(daysOverdue)} days</td></tr>
                 </table>
             </div>
             <p style="color: #a1a5b7; font-size: 0.82rem; text-align: center;">
@@ -205,13 +219,13 @@ async function sendAssignmentEmail(officerEmail, officerName, prNumber, title, p
             </div>
             <h2 style="text-align: center; color: #009ef7; margin-bottom: 8px;">New File Assigned</h2>
             <p style="color: #a1a5b7; font-size: 0.9rem; text-align: center; margin-bottom: 24px;">
-                Hi <strong style="color: #ffffff;">${officerName}</strong>, a new procurement file has been assigned to you.
+                Hi <strong style="color: #ffffff;">${escapeEmailHtml(officerName)}</strong>, a new procurement file has been assigned to you.
             </p>
             <div style="background: rgba(0, 0, 0, 0.2); border: 1px solid #2b2b40; border-radius: 8px; padding: 20px; margin-bottom: 20px;">
                 <table style="width: 100%; border-collapse: collapse; color: #ffffff;">
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PR NUMBER</td><td style="padding: 6px 0; font-weight: 600;">${prNumber}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">FILE TITLE</td><td style="padding: 6px 0; font-weight: 600;">${title}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PROCESS</td><td style="padding: 6px 0; font-weight: 600;">${processName.replace(/_/g, ' ')}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PR NUMBER</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(prNumber)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">FILE TITLE</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(title)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PROCESS</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(String(processName || '').replace(/_/g, ' '))}</td></tr>
                 </table>
             </div>
             <p style="color: #a1a5b7; font-size: 0.82rem; text-align: center;">
@@ -240,15 +254,15 @@ async function sendContractExpiryEmail(leaderEmail, leaderName, prNumber, fileTi
             </div>
             <h2 style="text-align: center; color: #ffc700; margin-bottom: 8px;">Contract Expiring Soon</h2>
             <p style="color: #a1a5b7; font-size: 0.9rem; text-align: center; margin-bottom: 24px;">
-                Hi <strong style="color: #ffffff;">${leaderName}</strong>, a contract is expiring in ${daysLeft} days.
+                Hi <strong style="color: #ffffff;">${escapeEmailHtml(leaderName)}</strong>, a contract is expiring in ${escapeEmailHtml(daysLeft)} days.
             </p>
             <div style="background: rgba(0, 0, 0, 0.2); border: 1px solid #2b2b40; border-radius: 8px; padding: 20px; margin-bottom: 20px;">
                 <table style="width: 100%; border-collapse: collapse; color: #ffffff;">
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PR NUMBER</td><td style="padding: 6px 0; font-weight: 600;">${prNumber}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">FILE TITLE</td><td style="padding: 6px 0; font-weight: 600;">${fileTitle}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">CONTRACT NO.</td><td style="padding: 6px 0; font-weight: 600;">${contractNumber || 'N/A'}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">CONTRACTOR</td><td style="padding: 6px 0; font-weight: 600;">${contractorName || 'N/A'}</td></tr>
-                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">END DATE</td><td style="padding: 6px 0; font-weight: 700; color: #ffc700;">${new Date(endDate).toLocaleDateString()}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">PR NUMBER</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(prNumber)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">FILE TITLE</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(fileTitle)}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">CONTRACT NO.</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(contractNumber || 'N/A')}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">CONTRACTOR</td><td style="padding: 6px 0; font-weight: 600;">${escapeEmailHtml(contractorName || 'N/A')}</td></tr>
+                    <tr><td style="padding: 6px 0; color: #6e7287; font-size: 0.8rem;">END DATE</td><td style="padding: 6px 0; font-weight: 700; color: #ffc700;">${escapeEmailHtml(new Date(endDate).toLocaleDateString())}</td></tr>
                 </table>
             </div>
             <p style="color: #a1a5b7; font-size: 0.82rem; text-align: center;">

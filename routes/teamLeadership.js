@@ -181,7 +181,8 @@ router.post('/reviews', [
             scope = ' AND u.team_id = $2';
         }
         const file = await client.query(
-            `SELECT f.id FROM files f JOIN users u ON u.id = f.officer_id
+            `SELECT f.id, f.pr_number, f.title, f.officer_id, f.current_step_id, u.team_id
+             FROM files f JOIN users u ON u.id = f.officer_id
              WHERE f.id = $1 AND f.status = 'Active'${scope} FOR UPDATE OF f, u`, params
         );
         if (!file.rowCount) {
@@ -212,6 +213,17 @@ router.post('/reviews', [
             entityId: result.rows[0].id, newValue: result.rows[0], ipAddress: req.ip,
             db: client, required: true
         });
+        const fileRow = file.rows[0];
+        if (fileRow.current_step_id) {
+            const msg = completed
+                ? `PG-5 Review (${req.body.gate}) for ${fileRow.pr_number} recorded as "${status}".`
+                : `PG-5 Review (${req.body.gate}) submitted for ${fileRow.pr_number} — ${fileRow.title}.`;
+            await client.query(
+                `INSERT INTO notifications (file_id, officer_id, step_id, message)
+                 VALUES ($1, $2, $3, $4)`,
+                [fileRow.id, fileRow.officer_id, fileRow.current_step_id, msg]
+            );
+        }
         await client.query('COMMIT');
         res.status(201).json(result.rows[0]);
     } catch (err) {
@@ -234,7 +246,7 @@ router.put('/reviews/:id/status', [
     try {
         await client.query('BEGIN');
         const current = await client.query(
-            `SELECT r.*, f.officer_id, u.team_id FROM pg5_reviews r
+            `SELECT r.*, f.officer_id, f.pr_number, f.title, f.current_step_id, u.team_id FROM pg5_reviews r
              JOIN files f ON f.id = r.file_id JOIN users u ON u.id = f.officer_id
              WHERE r.id = $1 FOR UPDATE`, [req.params.id]
         );
@@ -271,6 +283,15 @@ router.put('/reviews/:id/status', [
             newValue: { status: req.body.status, decision_note: decisionNote, submission_note: submissionNote },
             ipAddress: req.ip, db: client, required: true
         });
+        if (review.current_step_id) {
+            const noteSuffix = decisionNote ? ` Note: ${decisionNote}` : (submissionNote ? ` Note: ${submissionNote}` : '');
+            const msg = `PG-5 Review (${review.gate}) for ${review.pr_number} moved to "${req.body.status}".${noteSuffix}`;
+            await client.query(
+                `INSERT INTO notifications (file_id, officer_id, step_id, message)
+                 VALUES ($1, $2, $3, $4)`,
+                [review.file_id, review.officer_id, review.current_step_id, msg]
+            );
+        }
         await client.query('COMMIT');
         res.json(result.rows[0]);
     } catch (err) {

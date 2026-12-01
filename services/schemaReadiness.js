@@ -168,7 +168,11 @@ async function validatePg5Schema(db, { requireRevision = false } = {}) {
     const actualConstraints = new Map(
         constraints.rows.map(row => [`${row.table_name}.${row.conname}`, row])
     );
-    const normalize = value => value.replace(/\s+/g, ' ').trim();
+    const normalize = value => value
+        .replace(/\s+/g, ' ')
+        .replace(/\((ARRAY\[[^\]]+\])\)::text\[\]/g, '$1')
+        .replace(/\(([^()]+::character varying)\)::text/g, '$1')
+        .trim();
     for (const [name, [type, expectedDefinition]] of Object.entries(expectedConstraints)) {
         const table = expectedConstraintTable(name);
         const actual = actualConstraints.get(`${table}.${name}`);

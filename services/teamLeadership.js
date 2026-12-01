@@ -34,7 +34,9 @@ function validateReviewTransition(fromStatus, toStatus, role) {
     const leaderTargets = {
         submitted: ['reviewing', 'returned', 'conditionally cleared', 'cleared', 'escalated'],
         reviewing: ['returned', 'conditionally cleared', 'cleared', 'escalated'],
-        resubmitted: ['reviewing', 'returned', 'conditionally cleared', 'cleared', 'escalated']
+        resubmitted: ['reviewing', 'returned', 'conditionally cleared', 'cleared', 'escalated'],
+        'conditionally cleared': ['cleared', 'returned', 'escalated'],
+        escalated: ['reviewing', 'returned', 'conditionally cleared', 'cleared']
     };
     const allowed = role === 'officer'
         ? (fromStatus === 'returned' && toStatus === 'resubmitted')

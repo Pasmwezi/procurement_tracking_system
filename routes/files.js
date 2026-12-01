@@ -8,6 +8,7 @@ const { logAction } = require('../services/auditLogger');
 const { syncTriageAwardStatus, syncTriageCancellationStatus } = require('../services/triageProgress');
 const { lockActiveFileForAdvancement, updateActiveFileProgress } = require('../services/fileLifecycle');
 const { canAccessFile, canAccessContract } = require('../services/fileAccess');
+const { isStepOverdue } = require('../services/slaDeadline');
 
 router.param('id', async (req, res, next, id) => {
     try {
@@ -272,11 +273,20 @@ router.get('/:id(\\d+)', async (req, res) => {
             [req.params.id]
         );
 
-        // Calculate overdue
+        // Get PG-5 gate reviews for this file
+        const reviewsResult = await pool.query(
+            `SELECT r.*, sb.display_name AS submitted_by_name, db.display_name AS decided_by_name
+             FROM pg5_reviews r
+             LEFT JOIN users sb ON sb.id = r.submitted_by
+             LEFT JOIN users db ON db.id = r.decided_by
+             WHERE r.file_id = $1
+             ORDER BY r.updated_at DESC, r.id DESC`,
+            [req.params.id]
+        );
+
+        // Calculate overdue using shared weekend-rollover rule
         if (file.status === 'Active' && file.sla_days > 0 && file.step_started_at) {
-            const deadline = new Date(file.step_started_at);
-            deadline.setDate(deadline.getDate() + file.sla_days);
-            file.is_overdue = new Date() > deadline;
+            file.is_overdue = isStepOverdue(file.step_started_at, file.sla_days);
         } else {
             file.is_overdue = false;
         }
@@ -284,7 +294,8 @@ router.get('/:id(\\d+)', async (req, res) => {
         res.json({
             ...file,
             steps: stepsResult.rows,
-            step_log: logResult.rows
+            step_log: logResult.rows,
+            pg5_reviews: reviewsResult.rows
         });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -489,7 +500,16 @@ router.put('/:id/advance', [
 
         await client.query(
             `UPDATE file_step_log SET completed_at = $1,
-       sla_met = (EXTRACT(EPOCH FROM ($1 - started_at)) / 86400) <= (SELECT sla_days FROM process_steps WHERE id = file_step_log.step_id),
+       sla_met = (
+         CASE
+           WHEN (SELECT sla_days FROM process_steps WHERE id = file_step_log.step_id) <= 0 THEN TRUE
+           WHEN EXTRACT(DOW FROM (started_at + ((SELECT sla_days FROM process_steps WHERE id = file_step_log.step_id) || ' days')::interval)) = 6
+             THEN $1 <= started_at + (((SELECT sla_days FROM process_steps WHERE id = file_step_log.step_id) + 2) || ' days')::interval
+           WHEN EXTRACT(DOW FROM (started_at + ((SELECT sla_days FROM process_steps WHERE id = file_step_log.step_id) || ' days')::interval)) = 0
+             THEN $1 <= started_at + (((SELECT sla_days FROM process_steps WHERE id = file_step_log.step_id) + 1) || ' days')::interval
+           ELSE $1 <= started_at + ((SELECT sla_days FROM process_steps WHERE id = file_step_log.step_id) || ' days')::interval
+         END
+       ),
        comment = COALESCE($4, comment)
        WHERE file_id = $2 AND step_id = $3 AND completed_at IS NULL`,
             [now, req.params.id, file.current_step_id, comment || null]

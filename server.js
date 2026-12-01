@@ -25,11 +25,37 @@ const { validatePg5Schema, recordSchemaRevision } = require('./services/schemaRe
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Trust first reverse-proxy hop (e.g. Nginx Proxy Manager) for accurate req.ip and rate limiting
+app.set('trust proxy', 1);
+
+// Security headers
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+});
+
 // Middleware
-app.use(cors());
+app.use(cors({ origin: false }));
 app.use(express.json());
 app.use(cookieParser());
+
+// Serve SheetJS locally from installed package (removes external CDN dependency)
+app.get('/vendor/xlsx.full.min.js', (req, res) => {
+    res.sendFile(path.join(__dirname, 'node_modules', 'xlsx', 'dist', 'xlsx.full.min.js'));
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Public UI config (non-secret runtime display metadata)
+app.get('/api/config', (_req, res) => {
+    res.json({
+        envLabel: process.env.APP_ENV_LABEL || null,
+        outboundEmailDisabled: String(process.env.DISABLE_OUTBOUND_EMAIL || '').toLowerCase() === 'true'
+    });
+});
 
 // Public routes (no auth required)
 app.use('/api/auth', authRouter);

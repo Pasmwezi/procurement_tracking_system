@@ -1164,6 +1164,33 @@ async function viewFileDetail(id) {
             setTimeout(() => renderBidsForFile(f.id, canManageBids && f.can_enter_bids), 0);
         }
 
+        // ===== PG-5 Gate Reviews panel =====
+        const fileReviews = Array.isArray(f.pg5_reviews) ? f.pg5_reviews : [];
+        const openFileReviews = fileReviews.filter(r => ['submitted', 'reviewing', 'returned', 'resubmitted', 'escalated'].includes(r.status));
+        html += `
+        <div style="margin: 20px 0 24px; padding: 16px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-tertiary);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+                <h3 style="margin:0; font-size:1rem; color:var(--text-primary);">PG-5 Gate Reviews (${fileReviews.length})</h3>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="$('#modalFileDetail').classList.remove('open'); navigateTo('teamLeadership');">Open PG-5 Workspace</button>
+            </div>
+            ${openFileReviews.length > 0 && f.status === 'Active' ? `
+                <div style="margin-bottom:12px; padding:10px 12px; border-radius:var(--radius); background:rgba(245, 158, 11, 0.12); border:1px solid rgba(245, 158, 11, 0.35); color:var(--warning); font-size:0.86rem;">
+                    ⚠️ This file has ${openFileReviews.length} open/returned PG-5 review gate(s): ${openFileReviews.map(r => `${escapeHtml(r.gate)} (${escapeHtml(r.status)})`).join(', ')}. Review before advancing.
+                </div>
+            ` : ''}
+            ${fileReviews.length > 0 ? fileReviews.map(r => `
+                <div style="padding:10px 12px; border:1px solid var(--border-color); border-radius:var(--radius); margin-bottom:8px; background:var(--bg-secondary);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <strong>${escapeHtml(r.gate)}</strong>
+                        <span class="badge">${escapeHtml(r.status)}</span>
+                    </div>
+                    ${r.submission_note ? `<div style="font-size:0.85rem; margin-top:4px; color:var(--text-secondary);"><strong>Submitted:</strong> ${escapeHtml(r.submission_note)}</div>` : ''}
+                    ${r.decision_note ? `<div style="font-size:0.85rem; margin-top:4px; color:var(--text-primary);"><strong>Decision:</strong> ${escapeHtml(r.decision_note)}</div>` : ''}
+                    <div style="font-size:0.78rem; margin-top:4px; color:var(--text-muted);">Updated ${new Date(r.updated_at).toLocaleDateString()}</div>
+                </div>
+            `).join('') : '<div style="font-size:0.88rem; color:var(--text-muted);">No PG-5 gate reviews recorded for this file yet.</div>'}
+        </div>`;
+
         // ===== Timeline section with toggle =====
         // Determine canAdvanceCurrent from step data
         let canAdvanceCurrent = false;
@@ -4768,6 +4795,72 @@ $('#btnExportSLA')?.addEventListener('click', async () => {
 
 // ===== PG-5 Team Leadership =====
 let teamLeadershipOfficers = [];
+let cachedPg5Reviews = [];
+let cachedPg5Actions = [];
+let pendingPg5NoteAction = null;
+
+function formatPg5ReviewNotes(review) {
+    const parts = [];
+    if (review.submission_note) parts.push(`<div><strong>Submission:</strong> ${escapeHtml(review.submission_note)}</div>`);
+    if (review.decision_note) parts.push(`<div><strong>Decision:</strong> ${escapeHtml(review.decision_note)}</div>`);
+    return parts.length ? parts.join('') : '<span style="color:var(--text-muted);">—</span>';
+}
+
+function getLeaderReviewChoices(status) {
+    const map = {
+        submitted: ['reviewing', 'returned', 'conditionally cleared', 'cleared', 'escalated'],
+        reviewing: ['returned', 'conditionally cleared', 'cleared', 'escalated'],
+        resubmitted: ['reviewing', 'returned', 'conditionally cleared', 'cleared', 'escalated'],
+        'conditionally cleared': ['cleared', 'returned', 'escalated'],
+        escalated: ['reviewing', 'returned', 'conditionally cleared', 'cleared']
+    };
+    return map[status] || [];
+}
+
+function renderPg5ReviewsTable() {
+    const filter = $('#tlReviewFilterStatus')?.value || '';
+    const activeStatuses = ['submitted', 'reviewing', 'returned', 'resubmitted', 'escalated'];
+    const rows = cachedPg5Reviews.filter(r => {
+        if (!filter) return true;
+        if (filter === 'active') return activeStatuses.includes(r.status);
+        return r.status === filter;
+    });
+    if (!rows.length) {
+        $('#tlReviewsBody').innerHTML = '<tr><td colspan="6">No PG-5 reviews match this filter.</td></tr>';
+        return;
+    }
+    if (currentUser?.role === 'officer') {
+        $('#tlReviewsBody').innerHTML = rows.map(review => {
+            const control = review.status === 'returned'
+                ? `<button class="btn btn-primary btn-sm" onclick="resubmitPg5Review(${review.id})">Resubmit</button>`
+                : `<span class="badge">${escapeHtml(review.status)}</span>`;
+            return `<tr><td>${escapeHtml(review.pr_number)} — ${escapeHtml(review.title)}</td><td>${escapeHtml(review.officer_name)}</td><td>${escapeHtml(review.gate)}</td><td>${control}</td><td>${formatPg5ReviewNotes(review)}</td><td>${new Date(review.updated_at).toLocaleDateString()}</td></tr>`;
+        }).join('');
+        return;
+    }
+    $('#tlReviewsBody').innerHTML = rows.map(r => {
+        const choices = getLeaderReviewChoices(r.status);
+        const controls = choices.length
+            ? `<select class="select-input" onchange="updatePg5Review(${r.id}, this.value, this)"><option value="">${escapeHtml(r.status)}</option>${choices.map(s => `<option value="${s}">${escapeHtml(s)}</option>`).join('')}</select>`
+            : `<span class="badge">${escapeHtml(r.status)}</span>`;
+        return `<tr><td>${escapeHtml(r.pr_number)} — ${escapeHtml(r.title)}</td><td>${escapeHtml(r.officer_name)}</td><td>${escapeHtml(r.gate)}</td><td>${controls}</td><td>${formatPg5ReviewNotes(r)}</td><td>${new Date(r.updated_at).toLocaleDateString()}</td></tr>`;
+    }).join('');
+}
+
+function renderPg5OwnerActionsList() {
+    const filter = $('#tlActionFilterStatus')?.value || 'open';
+    const rows = cachedPg5Actions.filter(a => {
+        const completed = Boolean(a.completed_at);
+        if (filter === 'open') return !completed;
+        if (filter === 'completed') return completed;
+        return true;
+    });
+    $('#tlOwnerActionsList').innerHTML = rows.length ? rows.map(a => {
+        const completed = Boolean(a.completed_at);
+        const fileTag = a.pr_number ? ` · File ${escapeHtml(a.pr_number)}` : '';
+        return `<div class="notification-item"><strong>${escapeHtml(a.business_owner)} · ${new Date(a.action_month).toLocaleDateString()}${fileTag}</strong><p>${escapeHtml(a.action)}</p><small>Due: ${a.due_date ? new Date(a.due_date).toLocaleDateString() : 'Not scheduled'} · ${completed ? 'Completed' : 'Open'}</small><div style="margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="completeBusinessOwnerAction(${a.id}, ${!completed})">${completed ? 'Reopen' : 'Complete'}</button></div></div>`;
+    }).join('') : '<p class="form-hint">No business-owner actions match this filter.</p>';
+}
 
 function teamLeadershipOptions(rows) {
     return rows.map(o => `<option value="${o.id}">${escapeHtml(o.name)} — ${escapeHtml(o.officer_classification || 'Unclassified')}</option>`).join('');
@@ -4807,12 +4900,8 @@ async function loadTeamLeadership() {
                 api('/api/team-leadership/metadata')
             ]);
             renderPg5ReviewChoices(files, metadata, 'tlReviewFile', 'tlReviewGate');
-            $('#tlReviewsBody').innerHTML = reviews.length ? reviews.map(review => {
-                const control = review.status === 'returned'
-                    ? `<button class="btn btn-primary btn-sm" onclick="resubmitPg5Review(${review.id})">Resubmit</button>`
-                    : `<span class="badge">${escapeHtml(review.status)}</span>`;
-                return `<tr><td>${escapeHtml(review.pr_number)} — ${escapeHtml(review.title)}</td><td>${escapeHtml(review.officer_name)}</td><td>${escapeHtml(review.gate)}</td><td>${control}</td><td>${new Date(review.updated_at).toLocaleDateString()}</td></tr>`;
-            }).join('') : '<tr><td colspan="5">No PG-5 reviews.</td></tr>';
+            cachedPg5Reviews = reviews || [];
+            renderPg5ReviewsTable();
             return;
         }
 
@@ -4827,6 +4916,11 @@ async function loadTeamLeadership() {
             api('/api/team-leadership/metadata')
         ]);
         renderPg5ReviewChoices(files, metadata, 'tlCompletedReviewFile', 'tlCompletedReviewGate');
+        if ($('#tlActionFile')) {
+            $('#tlActionFile').innerHTML = '<option value="">No linked file (optional)</option>' + files.map(file =>
+                `<option value="${file.id}">${escapeHtml(file.pr_number)} — ${escapeHtml(file.title)}</option>`
+            ).join('');
+        }
         teamLeadershipOfficers = officers || [];
         $('#tlActiveFiles').textContent = summary.portfolio.active;
         $('#tlPendingReviews').textContent = summary.reviews.pending;
@@ -4839,22 +4933,16 @@ async function loadTeamLeadership() {
         const teams = [...new Map(teamLeadershipOfficers.filter(o => o.team_id).map(o => [o.team_id, o.team_name || `Team ${o.team_id}`])).entries()];
         $('#tlActionTeam').innerHTML = teams.map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
 
-        $('#tlReviewsBody').innerHTML = reviews.length ? reviews.map(r => {
-            const choices = r.status === 'returned'
-                ? [] : ['reviewing', 'returned', 'conditionally cleared', 'cleared', 'escalated'];
-            const controls = choices.length && !['cleared', 'conditionally cleared', 'escalated'].includes(r.status)
-                ? `<select class="select-input" onchange="updatePg5Review(${r.id}, this.value)"><option value="">${escapeHtml(r.status)}</option>${choices.filter(s => s !== r.status).map(s => `<option value="${s}">${escapeHtml(s)}</option>`).join('')}</select>`
-                : `<span class="badge">${escapeHtml(r.status)}</span>`;
-            return `<tr><td>${escapeHtml(r.pr_number)} — ${escapeHtml(r.title)}</td><td>${escapeHtml(r.officer_name)}</td><td>${escapeHtml(r.gate)}</td><td>${controls}</td><td>${new Date(r.updated_at).toLocaleDateString()}</td></tr>`;
-        }).join('') : '<tr><td colspan="5">No PG-5 reviews.</td></tr>';
+        cachedPg5Reviews = reviews || [];
+        renderPg5ReviewsTable();
 
         $('#tlCheckinsList').innerHTML = checkins.length ? checkins.map(c =>
             `<div class="notification-item"><strong>${escapeHtml(c.officer_name)} · ${new Date(c.week_start).toLocaleDateString()}</strong><p>${escapeHtml(c.operational_summary)}</p><small>Blockers: ${escapeHtml(c.blockers || 'None')} · Decisions: ${escapeHtml(c.decisions || 'None')} · Actions: ${escapeHtml(c.actions || 'None')}</small></div>`
         ).join('') : '<p class="form-hint">No weekly check-ins.</p>';
-        $('#tlOwnerActionsList').innerHTML = actions.length ? actions.map(a => {
-            const completed = Boolean(a.completed_at);
-            return `<div class="notification-item"><strong>${escapeHtml(a.business_owner)} · ${new Date(a.action_month).toLocaleDateString()}</strong><p>${escapeHtml(a.action)}</p><small>Due: ${a.due_date ? new Date(a.due_date).toLocaleDateString() : 'Not scheduled'} · ${completed ? 'Completed' : 'Open'}</small><div style="margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="completeBusinessOwnerAction(${a.id}, ${!completed})">${completed ? 'Reopen' : 'Complete'}</button></div></div>`;
-        }).join('') : '<p class="form-hint">No monthly owner actions.</p>';
+
+        cachedPg5Actions = actions || [];
+        renderPg5OwnerActionsList();
+
         $('#tlCheckpointsList').innerHTML = checkpoints.length ? checkpoints.map(p =>
             `<div class="notification-item"><strong>${escapeHtml(p.officer_name)} · ${escapeHtml(p.checkpoint_type)} ${p.year}</strong><p>Due ${new Date(p.due_date).toLocaleDateString()}</p><small>Completed: ${p.completion_date || '—'} · HR record: ${p.hr_record_date || '—'} · Follow-up: ${p.followup_date || '—'}</small></div>`
         ).join('') : '<p class="form-hint">No performance checkpoints scheduled.</p>';
@@ -4865,29 +4953,76 @@ async function loadTeamLeadership() {
     }
 }
 
-async function updatePg5Review(reviewId, status) {
+function openPg5NoteModal({ title, prompt, required = false, onSubmit, onCancel }) {
+    pendingPg5NoteAction = { required, onSubmit, onCancel };
+    $('#pg5NoteModalTitle').textContent = title;
+    $('#pg5NoteModalPrompt').textContent = prompt;
+    $('#pg5NoteInput').value = '';
+    $('#pg5NoteInput').required = required;
+    $('#modalPg5Note').classList.add('open');
+    $('#pg5NoteInput').focus();
+}
+
+function closePg5NoteModal(cancelled = true) {
+    $('#modalPg5Note').classList.remove('open');
+    const action = pendingPg5NoteAction;
+    pendingPg5NoteAction = null;
+    if (cancelled && action?.onCancel) action.onCancel();
+}
+
+$('#btnClosePg5Note')?.addEventListener('click', () => closePg5NoteModal(true));
+$('#btnCancelPg5Note')?.addEventListener('click', () => closePg5NoteModal(true));
+$('#formPg5NoteModal')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const action = pendingPg5NoteAction;
+    if (!action) return;
+    const note = $('#pg5NoteInput').value.trim();
+    if (action.required && !note) return;
+    closePg5NoteModal(false);
+    await action.onSubmit(note);
+});
+
+$('#tlReviewFilterStatus')?.addEventListener('change', () => renderPg5ReviewsTable());
+$('#tlActionFilterStatus')?.addEventListener('change', () => renderPg5OwnerActionsList());
+
+async function updatePg5Review(reviewId, status, selectEl) {
     if (!status) return;
-    try {
-        const note = window.prompt(`Decision note for ${status} (optional):`) || '';
-        await api(`/api/team-leadership/reviews/${reviewId}/status`, {
-            method: 'PUT', body: JSON.stringify({ status, decision_note: note })
-        });
-        showToast('Review updated');
-        loadTeamLeadership();
-    } catch (err) { showToast(err.message, 'error'); }
+    openPg5NoteModal({
+        title: `Mark Review: ${status}`,
+        prompt: `Record a decision note for moving this review to "${status}" (optional):`,
+        required: false,
+        onCancel: () => { if (selectEl) selectEl.value = ''; },
+        onSubmit: async note => {
+            try {
+                await api(`/api/team-leadership/reviews/${reviewId}/status`, {
+                    method: 'PUT', body: JSON.stringify({ status, decision_note: note })
+                });
+                showToast('Review updated');
+                loadTeamLeadership();
+            } catch (err) {
+                if (selectEl) selectEl.value = '';
+                showToast(err.message, 'error');
+            }
+        }
+    });
 }
 window.updatePg5Review = updatePg5Review;
 
 async function resubmitPg5Review(reviewId) {
-    const note = window.prompt('Describe what changed for resubmission:');
-    if (note === null) return;
-    try {
-        await api(`/api/team-leadership/reviews/${reviewId}/status`, {
-            method: 'PUT', body: JSON.stringify({ status: 'resubmitted', submission_note: note })
-        });
-        showToast('Review resubmitted');
-        loadTeamLeadership();
-    } catch (err) { showToast(err.message, 'error'); }
+    openPg5NoteModal({
+        title: 'Resubmit PG-5 Review',
+        prompt: 'Describe what changed before resubmitting:',
+        required: true,
+        onSubmit: async note => {
+            try {
+                await api(`/api/team-leadership/reviews/${reviewId}/status`, {
+                    method: 'PUT', body: JSON.stringify({ status: 'resubmitted', submission_note: note })
+                });
+                showToast('Review resubmitted');
+                loadTeamLeadership();
+            } catch (err) { showToast(err.message, 'error'); }
+        }
+    });
 }
 window.resubmitPg5Review = resubmitPg5Review;
 
@@ -4958,15 +5093,29 @@ $('#formWeeklyCheckin')?.addEventListener('submit', async e => {
 $('#formOwnerAction')?.addEventListener('submit', async e => {
     e.preventDefault();
     try {
+        const linkedFileId = $('#tlActionFile')?.value ? Number($('#tlActionFile').value) : null;
         await api('/api/team-leadership/business-owner-actions', { method: 'POST', body: JSON.stringify({
-            team_id: Number($('#tlActionTeam').value), business_owner: $('#tlBusinessOwner').value,
+            team_id: Number($('#tlActionTeam').value), file_id: linkedFileId,
+            business_owner: $('#tlBusinessOwner').value,
             action_month: `${$('#tlActionMonth').value}-01`, action: $('#tlOwnerAction').value,
             due_date: $('#tlOwnerActionDue').value || null
         }) });
+        $('#tlOwnerAction').value = '';
         showToast('Business-owner action added');
         loadTeamLeadership();
     } catch (err) { showToast(err.message, 'error'); }
 });
+
+// Load public environment label (e.g. DEV badge)
+fetch(API + '/api/config')
+    .then(r => (r.ok ? r.json() : null))
+    .then(cfg => {
+        if (cfg?.envLabel && $('#envBadge')) {
+            $('#envBadge').textContent = cfg.envLabel;
+            $('#envBadge').style.display = 'inline-block';
+        }
+    })
+    .catch(() => {});
 
 $('#formPerformanceCheckpoint')?.addEventListener('submit', async e => {
     e.preventDefault();

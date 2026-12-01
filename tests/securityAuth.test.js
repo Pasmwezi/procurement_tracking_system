@@ -2,6 +2,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 process.env.JWT_SECRET = crypto.randomBytes(48).toString('hex');
+process.env.DATABASE_URL ||= 'postgres://tracker:test@127.0.0.1:5432/file_tracking';
 const jwt = require('jsonwebtoken');
 const pool = require('../db/pool');
 const { requireAuth, requireRole } = require('../middleware/auth');

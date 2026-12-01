@@ -13,6 +13,12 @@ const authLimiter = rateLimit({
     message: { error: 'Too many requests from this IP, please try again after 15 minutes' }
 });
 
+const refreshLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    message: { error: 'Too many token refresh requests, please try again later' }
+});
+
 // POST /api/auth/login
 router.post('/login', authLimiter, async (req, res) => {
     const { email, password } = req.body;
@@ -70,7 +76,7 @@ router.post('/login', authLimiter, async (req, res) => {
 });
 
 // POST /api/auth/refresh
-router.post('/refresh', async (req, res) => {
+router.post('/refresh', refreshLimiter, async (req, res) => {
     const refreshToken = req.cookies?.refreshToken;
     if (!refreshToken) {
         return res.status(401).json({ error: 'No refresh token provided' });

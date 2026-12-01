@@ -694,7 +694,9 @@ router.get('/export', async (req, res) => {
     try {
         let query = `
             SELECT tf.pr_number, tf.title, tf.business_owner, tf.status,
-                   tf.estimated_value, tf.cancellation_reason, tf.notes,
+                   tf.estimated_value, tf.value_classification, tf.complexity,
+                   tf.recommended_classification, tf.assigned_officer_classification,
+                   tf.assignment_override_rationale, tf.cancellation_reason, tf.notes,
                    t.name AS team_name, u.display_name AS created_by_name,
                    tf.created_at, tf.doc_deadline
             FROM triage_files tf
@@ -722,6 +724,11 @@ router.get('/export', async (req, res) => {
             'Business Owner':       tf.business_owner,
             'Status':               tf.status,
             'Estimated Value':      tf.estimated_value !== null && tf.estimated_value !== undefined ? parseFloat(tf.estimated_value) : '',
+            'Value Classification': tf.value_classification || '',
+            'Complexity':           tf.complexity || '',
+            'Recommended Level':    tf.recommended_classification || '',
+            'Assigned Level':       tf.assigned_officer_classification || '',
+            'Override Rationale':   tf.assignment_override_rationale || '',
             'Team':                 tf.team_name || '',
             'Created By':           tf.created_by_name || '',
             'Cancellation Reason':  tf.cancellation_reason || '',
