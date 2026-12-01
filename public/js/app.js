@@ -3886,7 +3886,12 @@ async function loadVendors() {
     try {
         const statusStr = $('#filterVendorStatus').value;
         const url = statusStr ? `/api/vendors?status=${statusStr}` : '/api/vendors';
-        vendorsCache = await api(url) || [];
+        const [vendors, perfRows] = await Promise.all([
+            api(url),
+            api('/api/contract-admin/vendors/performance-summary').catch(() => [])
+        ]);
+        vendorsCache = vendors || [];
+        vendorPerfMap = new Map((perfRows || []).map(r => [r.vendor_id, r]));
         renderVendorsList();
     } catch (err) {
         showToast(err.message, 'error');
@@ -3894,6 +3899,7 @@ async function loadVendors() {
 }
 
 let vendorsCache = [];
+let vendorPerfMap = new Map();
 
 function renderVendorsList() {
     const term = $('#searchVendors').value.toLowerCase();
@@ -3912,7 +3918,12 @@ function renderVendorsList() {
     } else {
         empty.style.display = 'none';
         const isLeader = currentUser.role === 'team_leader';
-        tbody.innerHTML = filtered.map(v => `
+        tbody.innerHTML = filtered.map(v => {
+            const perf = vendorPerfMap.get(v.id);
+            const perfBadge = perf
+                ? `<span class="badge" style="margin-left:6px; background:${perf.risk_band === 'high' ? 'rgba(239,68,68,0.16)' : (perf.risk_band === 'moderate' ? 'rgba(245,158,11,0.16)' : 'rgba(16,185,129,0.16)')}; color:${perf.risk_band === 'high' ? '#ef4444' : (perf.risk_band === 'moderate' ? '#f59e0b' : '#10b981')};">${escapeHtml(perf.avg_score)}/5 (${escapeHtml(perf.risk_band)})</span>`
+                : '';
+            return `
             <tr>
                 <td style="font-weight:500; color:var(--text-primary)">
                     ${escapeHtml(v.name)}
@@ -3928,8 +3939,10 @@ function renderVendorsList() {
                         color: ${v.status === 'Active' ? '#10b981' : v.status === 'Inactive' ? '#9ca3af' : '#ef4444'};
                         border: 1px solid ${v.status === 'Active' ? 'rgba(16,185,129,0.2)' : v.status === 'Inactive' ? 'rgba(156,163,175,0.2)' : 'rgba(239,68,68,0.2)'};
                     ">${escapeHtml(v.status)}</span>
+                    ${perfBadge}
                 </td>
                 <td>
+                    <button class="btn btn-secondary btn-sm" onclick="openVendorPerformanceModal(${v.id})" title="Supplier Performance">Perf</button>
                     ${isLeader ? `
                         <button class="btn-action btn-view" onclick='editVendor(${escapeHtml(JSON.stringify(v))})' title="Edit">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
@@ -3937,7 +3950,8 @@ function renderVendorsList() {
                     ` : ''}
                 </td>
             </tr>
-        `).join('');
+        `;
+        }).join('');
     }
 }
 

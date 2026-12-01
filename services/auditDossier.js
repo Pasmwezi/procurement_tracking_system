@@ -88,7 +88,8 @@ async function buildFileDossier(db, fileId, generatedBy) {
         db.query(
             `SELECT c.*,
                     COALESCE((SELECT json_agg(po ORDER BY po.po_date ASC) FROM purchase_orders po WHERE po.contract_id = c.id), '[]'::json) AS purchase_orders,
-                    COALESCE((SELECT json_agg(inv ORDER BY inv.invoice_date ASC) FROM invoices inv WHERE inv.contract_id = c.id), '[]'::json) AS invoices
+                    COALESCE((SELECT json_agg(inv ORDER BY inv.invoice_date ASC) FROM invoices inv WHERE inv.contract_id = c.id), '[]'::json) AS invoices,
+                    COALESCE((SELECT json_agg(ce ORDER BY ce.created_at ASC) FROM contract_events ce WHERE ce.contract_id = c.id), '[]'::json) AS contract_events
              FROM contracts c
              WHERE c.file_id = $1
              ORDER BY c.created_at ASC`,
@@ -250,7 +251,7 @@ function renderDossierHtml(dossier) {
             <td>${esc(c.contractor_name || '—')}</td>
             <td>${fmtDate(c.start_date)} → ${fmtDate(c.amended_end_date || c.end_date)}</td>
             <td>${c.has_options ? `${esc(c.number_of_options || 0)} option(s)` : 'No'}</td>
-            <td>${(c.purchase_orders || []).length} PO(s) / ${(c.invoices || []).length} Invoice(s)</td>
+            <td>${(c.purchase_orders || []).length} PO(s) / ${(c.invoices || []).length} Invoice(s) / ${(c.contract_events || []).length} Admin Event(s)</td>
         </tr>`);
 
     const attachmentRows = dossier.attachments.map(a => `

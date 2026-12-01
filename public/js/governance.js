@@ -455,6 +455,91 @@ async function triggerReviewBotRun(event, fileId) {
     }
 }
 
+// ===== Horizon 3 Part 2: Supplier Performance Modal =====
+async function openVendorPerformanceModal(vendorId) {
+    const modal = document.getElementById('modalVendorPerformance');
+    const title = document.getElementById('vendorPerfModalTitle');
+    const body = document.getElementById('vendorPerfModalBody');
+    if (!modal || !body) return;
+    modal.classList.add('open');
+    body.innerHTML = 'Loading supplier performance...';
+    try {
+        const data = await api(`/api/contract-admin/vendors/${vendorId}/performance`);
+        if (title) title.textContent = `Supplier Performance — ${data.vendor.name}`;
+        const canRate = currentUser && ['admin', 'team_leader'].includes(currentUser.role);
+        const s = data.summary;
+        const scoreOpts = [5, 4, 3, 2, 1].map(n => `<option value="${n}">${n}</option>`).join('');
+
+        const formHtml = canRate ? `
+            <form onsubmit="submitVendorPerformanceReview(event, ${vendorId})" style="margin-bottom:16px; padding:12px; border:1px solid var(--border-color); border-radius:var(--radius); background:var(--bg-tertiary);">
+                <strong style="display:block; margin-bottom:8px;">Record Delivery Evaluation (1 = Poor, 5 = Excellent)</strong>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:8px;">
+                    <label>Quality<select id="vpQuality" class="select-input">${scoreOpts}</select></label>
+                    <label>Schedule<select id="vpSchedule" class="select-input">${scoreOpts}</select></label>
+                    <label>Cost Control<select id="vpCost" class="select-input">${scoreOpts}</select></label>
+                    <label>Safety/Compliance<select id="vpSafety" class="select-input">${scoreOpts}</select></label>
+                    <label>Communication<select id="vpComm" class="select-input">${scoreOpts}</select></label>
+                    <label>Deficiencies<input id="vpDefic" type="number" min="0" value="0" class="text-input"></label>
+                </div>
+                <input id="vpPeriod" class="text-input" placeholder="Review period (e.g. 2026 Q4 / Close-out)" style="margin-bottom:8px;">
+                <textarea id="vpSummary" class="text-input" rows="2" placeholder="Objective delivery summary (optional)" style="margin-bottom:8px;"></textarea>
+                <button type="submit" class="btn btn-primary btn-sm">Save Evaluation</button>
+            </form>` : '';
+
+        const listHtml = data.reviews.length ? data.reviews.map(r => `
+            <div style="padding:10px 12px; border:1px solid var(--border-color); border-radius:var(--radius); margin-bottom:8px; background:var(--bg-secondary);">
+                <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                    <strong>Score: ${escapeHtml(r.overall_score)}/5 (${escapeHtml(r.risk_band)} risk)</strong>
+                    <span style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(r.review_period || new Date(r.created_at).toLocaleDateString())}</span>
+                </div>
+                <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
+                    Q:${r.quality_score} · S:${r.schedule_score} · C:${r.cost_control_score} · Safety:${r.safety_compliance_score} · Comm:${r.communication_score} · Deficiencies:${r.deficiency_count}
+                </div>
+                ${r.summary ? `<div style="font-size:0.85rem; margin-top:4px;">${escapeHtml(r.summary)}</div>` : ''}
+            </div>
+        `).join('') : '<p class="form-hint">No performance evaluations recorded for this vendor yet.</p>';
+
+        body.innerHTML = `
+            <div style="margin-bottom:12px; font-size:0.9rem;">
+                <strong>Reviews:</strong> ${s.review_count} ·
+                <strong>Average:</strong> ${s.avg_score !== null ? `${s.avg_score}/5` : '—'} ·
+                <strong>Risk Band:</strong> ${escapeHtml(s.risk_band || 'Unrated')} ·
+                <strong>Total Deficiencies:</strong> ${s.total_deficiencies}
+            </div>
+            ${formHtml}
+            ${listHtml}
+        `;
+    } catch (err) {
+        body.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function submitVendorPerformanceReview(event, vendorId) {
+    event.preventDefault();
+    try {
+        await api(`/api/contract-admin/vendors/${vendorId}/performance`, {
+            method: 'POST',
+            body: JSON.stringify({
+                quality_score: Number(document.getElementById('vpQuality').value),
+                schedule_score: Number(document.getElementById('vpSchedule').value),
+                cost_control_score: Number(document.getElementById('vpCost').value),
+                safety_compliance_score: Number(document.getElementById('vpSafety').value),
+                communication_score: Number(document.getElementById('vpComm').value),
+                deficiency_count: Number(document.getElementById('vpDefic').value || 0),
+                review_period: document.getElementById('vpPeriod').value,
+                summary: document.getElementById('vpSummary').value
+            })
+        });
+        showToast('Supplier performance evaluation saved');
+        openVendorPerformanceModal(vendorId);
+        if (typeof window.loadVendors === 'function') window.loadVendors();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+window.openVendorPerformanceModal = openVendorPerformanceModal;
+window.submitVendorPerformanceReview = submitVendorPerformanceReview;
 window.renderReviewBotsSectionHtml = renderReviewBotsSectionHtml;
 window.loadReviewBotRuns = loadReviewBotRuns;
 window.triggerReviewBotRun = triggerReviewBotRun;
