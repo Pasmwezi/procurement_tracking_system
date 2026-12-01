@@ -84,3 +84,15 @@ test('Horizon 4 intelligence routes, audit-chain migration, and EN/FR i18n are w
     assert.match(html, /src="\/js\/i18n\.js/);
     assert.match(migration, /ADD COLUMN IF NOT EXISTS entry_hash/);
 });
+
+test('UX reorganization adds tabbed File Detail, tabbed PG-5 workspace, governance strip, Quick Jump, and removes window.prompt', () => {
+    const html = source('public/index.html');
+    const appJs = source('public/js/app.js');
+    const govJs = source('public/js/governance.js');
+    assert.match(html, /id="quickJumpInput"/);
+    assert.match(html, /id="dashboardGovernanceStrip"/);
+    assert.match(html, /id="tlWorkspaceTabs"/);
+    assert.match(appJs, /id="fileDetailTabs"/);
+    assert.match(appJs, /class="file-detail-sticky"/);
+    assert.doesNotMatch(govJs, /window\.prompt\(/);
+});

@@ -187,6 +187,10 @@
                 <span id="envBadge" style="display:none; margin-left:10px; padding:3px 9px; border-radius:999px; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; background:#b45309; color:#fff;">DEV</span>
             </div>
             <div class="header-right">
+                <div class="quick-jump-wrap" id="quickJumpWrap" data-roles="admin team_leader officer">
+                    <input type="search" id="quickJumpInput" class="quick-jump-input" placeholder="Jump to PR# (Ctrl+K)..." aria-label="Quick jump to procurement file by PR number or title" autocomplete="off">
+                    <div class="quick-jump-dropdown" id="quickJumpDropdown" role="listbox" aria-label="Quick jump file results"></div>
+                </div>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnLangToggle" onclick="window.ptsI18n && window.ptsI18n.toggleLanguage()" title="Switch language (EN / FR)" style="margin-right:8px;">FR</button>
                 <button class="btn-notification" id="btnHeaderNotif" aria-label="View notifications" data-roles="admin team_leader officer">
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -406,6 +410,21 @@
                         <span class="stat-sub" id="statTriageMissing"></span>
                     </div>
                 </div>
+            </div>
+
+            <div class="governance-strip" id="dashboardGovernanceStrip" data-roles="admin team_leader">
+                <button type="button" class="gov-pill" onclick="navigateTo('teamLeadership'); setTimeout(() => window.switchTlTab && window.switchTlTab('reviews'), 40);">
+                    <span class="gov-pill-label">Pending PG-5 Reviews</span>
+                    <span class="gov-pill-value" id="govPendingReviews">—</span>
+                </button>
+                <button type="button" class="gov-pill gov-pill-warn" onclick="navigateTo('teamLeadership'); setTimeout(() => window.switchTlTab && window.switchTlTab('command'), 40);">
+                    <span class="gov-pill-label">Chasing Queue Items</span>
+                    <span class="gov-pill-value" id="govChasingCount">—</span>
+                </button>
+                <button type="button" class="gov-pill gov-pill-warn" onclick="navigateTo('teamLeadership'); setTimeout(() => window.switchTlTab && window.switchTlTab('command'), 40);">
+                    <span class="gov-pill-label">14-Day Upcoming SLAs</span>
+                    <span class="gov-pill-value" id="govUpcoming14d">—</span>
+                </button>
             </div>
 
             <div class="dashboard-grid">
@@ -716,7 +735,15 @@
                 <div class="stat-card"><div class="stat-info"><span class="stat-value" id="tlOpenActions">—</span><span class="stat-label">Open owner actions</span></div></div>
             </div>
 
-            <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
+            <div class="ux-tabs" id="tlWorkspaceTabs" role="tablist" aria-label="PG-5 leadership workspace sections">
+                <button type="button" class="ux-tab active" role="tab" aria-selected="true" data-tl-tab="command" data-roles="admin team_leader" onclick="switchTlTab('command')">Command Center</button>
+                <button type="button" class="ux-tab" role="tab" aria-selected="false" data-tl-tab="reviews" onclick="switchTlTab('reviews')">Review Queue</button>
+                <button type="button" class="ux-tab" role="tab" aria-selected="false" data-tl-tab="cadence" data-roles="admin team_leader" onclick="switchTlTab('cadence')">Team Cadence</button>
+                <button type="button" class="ux-tab" role="tab" aria-selected="false" data-tl-tab="owners" data-roles="admin team_leader" onclick="switchTlTab('owners')">Business Owners</button>
+            </div>
+
+            <div class="ux-tab-panel active" id="tlTabPanel_command" data-tl-panel="command" data-roles="admin team_leader">
+            <div class="card" style="margin-top:8px;padding:20px;" data-roles="admin team_leader">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                     <div>
                         <h2 style="margin:0;">Briefing Packs &amp; Chasing Queue</h2>
@@ -746,19 +773,10 @@
                 <div id="tlAuditChainStatus" style="margin-bottom:12px; font-size:0.84rem; color:var(--text-muted);"></div>
                 <div id="tlForecastBody" style="font-size:0.88rem; color:var(--text-muted);">Loading capacity forecast...</div>
             </div>
-
-            <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
-                <h2>Officer Classification</h2>
-                <form id="formOfficerClassification" class="filter-bar">
-                    <select id="tlClassificationOfficer" class="select-input" required></select>
-                    <select id="tlOfficerClassification" class="select-input" required>
-                        <option value="PG-2">PG-2</option><option value="PG-3">PG-3</option><option value="PG-4">PG-4</option>
-                    </select>
-                    <button class="btn btn-primary" type="submit">Save classification</button>
-                </form>
             </div>
 
-            <div class="card" style="margin-top:20px;padding:20px;" data-roles="officer">
+            <div class="ux-tab-panel" id="tlTabPanel_reviews" data-tl-panel="reviews">
+            <div class="card" style="margin-top:8px;padding:20px;" data-roles="officer">
                 <h2>Submit a PG-5 Review</h2>
                 <form id="formPg5ReviewSubmission" data-roles="officer" class="form-grid">
                     <select id="tlReviewFile" class="select-input" aria-label="Active file" required></select>
@@ -768,7 +786,7 @@
                 </form>
             </div>
 
-            <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
+            <div class="card" style="margin-top:8px;padding:20px;" data-roles="admin team_leader">
                 <h2>Record a Completed PG-5 Review</h2>
                 <p class="form-hint">Select an active team file and record your completed review. For an existing submission, update its status in the queue instead.</p>
                 <form id="formPg5CompletedReview" class="form-grid">
@@ -798,6 +816,19 @@
                 <p class="form-hint">Strategy, pre-solicitation, addendum, evaluation approach, pre-award, amendment, change order, extension of time, payment/holdback, close-out and other gates.</p>
                 <div class="files-table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Officer</th><th>Gate</th><th>Status</th><th>Notes</th><th>Updated</th></tr></thead><tbody id="tlReviewsBody"></tbody></table></div>
             </div>
+            </div>
+
+            <div class="ux-tab-panel" id="tlTabPanel_cadence" data-tl-panel="cadence" data-roles="admin team_leader">
+            <div class="card" style="margin-top:8px;padding:20px;" data-roles="admin team_leader">
+                <h2>Officer Classification</h2>
+                <form id="formOfficerClassification" class="filter-bar">
+                    <select id="tlClassificationOfficer" class="select-input" required></select>
+                    <select id="tlOfficerClassification" class="select-input" required>
+                        <option value="PG-2">PG-2</option><option value="PG-3">PG-3</option><option value="PG-4">PG-4</option>
+                    </select>
+                    <button class="btn btn-primary" type="submit">Save classification</button>
+                </form>
+            </div>
 
             <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
                 <h2>Weekly Check-ins</h2>
@@ -814,6 +845,24 @@
             </div>
 
             <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
+                <h2>Performance Checkpoints</h2>
+                <p class="form-hint">Scheduling only. This area does not collect assessments.</p>
+                <form id="formPerformanceCheckpoint" class="form-grid">
+                    <select id="tlCheckpointOfficer" class="select-input" required></select>
+                    <input id="tlCheckpointYear" class="text-input" type="number" min="2000" max="2200" required>
+                    <select id="tlCheckpointType" class="select-input" required><option value="objective-setting">Objective-setting</option><option value="mid-year">Mid-year</option><option value="year-end">Year-end</option></select>
+                    <input id="tlCheckpointDue" class="text-input" type="date" required>
+                    <input id="tlCheckpointCompletion" class="text-input" type="date" aria-label="Completion date">
+                    <input id="tlCheckpointHr" class="text-input" type="date" aria-label="HR record date">
+                    <input id="tlCheckpointFollowup" class="text-input" type="date" aria-label="Follow-up date">
+                    <button class="btn btn-primary" type="submit">Save schedule</button>
+                </form>
+                <div id="tlCheckpointsList" style="margin-top:16px;"></div>
+            </div>
+            </div>
+
+            <div class="ux-tab-panel" id="tlTabPanel_owners" data-tl-panel="owners" data-roles="admin team_leader">
+            <div class="card" style="margin-top:8px;padding:20px;" data-roles="admin team_leader">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
                     <h2 style="margin:0;">Business-owner Actions</h2>
                     <select id="tlActionFilterStatus" class="select-input" aria-label="Filter owner actions" style="max-width:180px;">
@@ -833,21 +882,6 @@
                 </form>
                 <div id="tlOwnerActionsList" style="margin-top:16px;"></div>
             </div>
-
-            <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
-                <h2>Performance Checkpoints</h2>
-                <p class="form-hint">Scheduling only. This area does not collect assessments.</p>
-                <form id="formPerformanceCheckpoint" class="form-grid">
-                    <select id="tlCheckpointOfficer" class="select-input" required></select>
-                    <input id="tlCheckpointYear" class="text-input" type="number" min="2000" max="2200" required>
-                    <select id="tlCheckpointType" class="select-input" required><option value="objective-setting">Objective-setting</option><option value="mid-year">Mid-year</option><option value="year-end">Year-end</option></select>
-                    <input id="tlCheckpointDue" class="text-input" type="date" required>
-                    <input id="tlCheckpointCompletion" class="text-input" type="date" aria-label="Completion date">
-                    <input id="tlCheckpointHr" class="text-input" type="date" aria-label="HR record date">
-                    <input id="tlCheckpointFollowup" class="text-input" type="date" aria-label="Follow-up date">
-                    <button class="btn btn-primary" type="submit">Save schedule</button>
-                </form>
-                <div id="tlCheckpointsList" style="margin-top:16px;"></div>
             </div>
             <div class="error-message" id="teamLeadershipError" style="display:none;"></div>
         </section>
@@ -2007,8 +2041,8 @@
 
     <script src="/vendor/xlsx.full.min.js"></script>
     <script src="/js/clientPayloads.js?v=1.0"></script>
-    <script src="/js/app.js?v=5.8"></script>
-    <script src="/js/governance.js?v=1.5"></script>
+    <script src="/js/app.js?v=5.9"></script>
+    <script src="/js/governance.js?v=1.6"></script>
     <script src="/js/i18n.js?v=1.0"></script>
     <script src="/js/workspace.js"></script>
 </body>

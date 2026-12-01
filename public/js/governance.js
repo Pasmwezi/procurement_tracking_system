@@ -240,25 +240,34 @@ async function loadPolicyReadiness(fileId) {
 }
 
 async function updatePolicyChecklistItem(fileId, itemKey, status, selectEl) {
-    let note = null;
+    const saveItem = async (note) => {
+        try {
+            await api(`/api/policy/files/${fileId}/checklist/${encodeURIComponent(itemKey)}`, {
+                method: 'PUT',
+                body: JSON.stringify({ status, note })
+            });
+            showToast(`Control updated to "${status}"`);
+            loadPolicyReadiness(fileId);
+        } catch (err) {
+            if (selectEl) loadPolicyReadiness(fileId);
+            showToast(err.message, 'error');
+        }
+    };
+
     if (status === 'waived') {
-        note = window.prompt('Enter required waiver rationale:');
-        if (!note || !note.trim()) {
+        if (typeof openPg5NoteModal === 'function') {
+            openPg5NoteModal({
+                title: 'Policy Waiver Rationale',
+                subtitle: 'A written rationale is required before waiving this compliance control.',
+                required: true,
+                onConfirm: async (note) => saveItem(note)
+            });
             loadPolicyReadiness(fileId);
             return;
         }
+        return;
     }
-    try {
-        await api(`/api/policy/files/${fileId}/checklist/${encodeURIComponent(itemKey)}`, {
-            method: 'PUT',
-            body: JSON.stringify({ status, note })
-        });
-        showToast(`Control updated to "${status}"`);
-        loadPolicyReadiness(fileId);
-    } catch (err) {
-        if (selectEl) loadPolicyReadiness(fileId);
-        showToast(err.message, 'error');
-    }
+    await saveItem(null);
 }
 
 // ===== Horizon 2 Part 2: Briefing Packs & Chasing Queue =====
@@ -395,6 +404,144 @@ async function verifyAuditChainNow() {
 
 window.loadCapacityForecast = loadCapacityForecast;
 window.verifyAuditChainNow = verifyAuditChainNow;
+
+// ===== UX Polish: File Detail Tabs, PG-5 Workspace Tabs, Dashboard Strip, & Quick PR# Jump =====
+function switchFileDetailTab(tabKey) {
+    const tabBar = document.getElementById('fileDetailTabs');
+    if (!tabBar) return;
+    tabBar.querySelectorAll('[data-fd-tab]').forEach(btn => {
+        const active = btn.dataset.fdTab === tabKey;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-fd-panel]').forEach(panel => {
+        panel.classList.toggle('active', panel.dataset.fdPanel === tabKey);
+    });
+    if (tabKey === 'overview' && typeof setupGanttTooltips === 'function') {
+        setTimeout(() => { setupGanttTooltips(); }, 40);
+    }
+}
+
+function switchTlTab(tabKey) {
+    const tabBar = document.getElementById('tlWorkspaceTabs');
+    if (!tabBar) return;
+    const isOfficerOnly = typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'officer';
+    const resolved = isOfficerOnly ? 'reviews' : tabKey;
+    tabBar.querySelectorAll('[data-tl-tab]').forEach(btn => {
+        const active = btn.dataset.tlTab === resolved;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-tl-panel]').forEach(panel => {
+        panel.classList.toggle('active', panel.dataset.tlPanel === resolved);
+    });
+}
+
+async function loadDashboardGovernanceStrip() {
+    const pendingEl = document.getElementById('govPendingReviews');
+    const chasingEl = document.getElementById('govChasingCount');
+    const upcomingEl = document.getElementById('govUpcoming14d');
+    if (!pendingEl && !chasingEl && !upcomingEl) return;
+    try {
+        const [summary, chasing, forecast] = await Promise.all([
+            api('/api/team-leadership/management-summary').catch(() => null),
+            api('/api/briefings/chasing-queue').catch(() => null),
+            api('/api/intelligence/forecast').catch(() => null)
+        ]);
+        if (pendingEl && summary?.totals) {
+            pendingEl.textContent = summary.totals.pending_reviews ?? 0;
+        }
+        if (chasingEl && chasing?.counts) {
+            chasingEl.textContent = (chasing.counts.missing_docs || 0) + (chasing.counts.overdue_steps || 0) + (chasing.counts.expiring_contracts || 0);
+        }
+        if (upcomingEl && forecast?.summary) {
+            upcomingEl.textContent = forecast.summary.upcoming_14d_deadlines ?? 0;
+        }
+    } catch (_err) {
+        // Optional governance strip; keep placeholder dashes
+    }
+}
+
+function initQuickJump() {
+    const input = document.getElementById('quickJumpInput');
+    const dropdown = document.getElementById('quickJumpDropdown');
+    if (!input || !dropdown || input.dataset.bound === '1') return;
+    input.dataset.bound = '1';
+
+    let timer = null;
+    const closeDropdown = () => {
+        dropdown.classList.remove('open');
+        dropdown.innerHTML = '';
+    };
+
+    input.addEventListener('input', () => {
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (q.length < 2) {
+            closeDropdown();
+            return;
+        }
+        timer = setTimeout(async () => {
+            try {
+                const payload = await api(`/api/files?search=${encodeURIComponent(q)}&limit=8`);
+                const rows = Array.isArray(payload) ? payload : (payload?.files || []);
+                if (!rows.length) {
+                    dropdown.innerHTML = '<div style="padding:10px 12px; font-size:0.84rem; color:var(--text-muted);">No matching files.</div>';
+                } else {
+                    dropdown.innerHTML = rows.map(f => `
+                        <button type="button" class="quick-jump-item" role="option" data-jump-file="${Number(f.id)}">
+                            <span style="font-weight:650; color:var(--accent-light); font-size:0.86rem;">${escapeHtml(f.pr_number)} <span style="font-weight:400; color:var(--text-muted);">· ${escapeHtml(f.status)}</span></span>
+                            <span style="font-size:0.82rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(f.title)}</span>
+                        </button>
+                    `).join('');
+                    dropdown.querySelectorAll('[data-jump-file]').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            const id = Number(btn.dataset.jumpFile);
+                            closeDropdown();
+                            input.value = '';
+                            if (typeof viewFileDetail === 'function') viewFileDetail(id);
+                        });
+                    });
+                }
+                dropdown.classList.add('open');
+            } catch (_err) {
+                closeDropdown();
+            }
+        }, 180);
+    });
+
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeDropdown();
+            input.blur();
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('#quickJumpWrap')) closeDropdown();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            if (document.body.classList.contains('authenticated')) {
+                e.preventDefault();
+                input.focus();
+                input.select();
+            }
+        }
+    });
+}
+
+window.switchFileDetailTab = switchFileDetailTab;
+window.switchTlTab = switchTlTab;
+window.loadDashboardGovernanceStrip = loadDashboardGovernanceStrip;
+window.initQuickJump = initQuickJump;
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initQuickJump);
+} else {
+    initQuickJump();
+}
 
 async function triggerChasingDispatch(dryRun = true) {
     try {

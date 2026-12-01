@@ -45,7 +45,8 @@ body::before, .sidebar-brand::after, .card::before, .stat-card::after, .files-ta
 .stat-card:hover, .card:hover, .officer-card:hover { transform: none; box-shadow: var(--shadow-sm); border-color: var(--border-color); }
 .stat-icon { width: 44px; height: 44px; border-radius: 8px; box-shadow: none !important; }
 .stat-card:hover .stat-icon { transform: none; }
-.stat-value { color: var(--text-primary); font-size: 29px; font-weight: 650; }
+.stat-value { color: var(--text-primary); font-size: 29px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.triage-stat-value { font-variant-numeric: tabular-nums; }
 .stat-label { font-size: 11px; letter-spacing: .055em; color: var(--text-secondary); }
 .card, .chart-card, .files-table-wrap, .officer-card { box-shadow: var(--shadow-sm); background: #fff; }
 .card-header { align-items: flex-start; flex-direction: column; gap: 4px; padding: 18px 22px; }
@@ -171,4 +172,37 @@ body:not(.authenticated) .skip-link { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* UX Tab Bars, Governance Strip, & Header Quick Jump */
+.ux-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); margin: 18px 0 16px; overflow-x: auto; padding-bottom: 2px; }
+.ux-tab { min-height: 40px; padding: 8px 14px; border: 1px solid transparent; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease; }
+.ux-tab:hover { color: var(--text-primary); background: var(--bg-hover); }
+.ux-tab.active { color: var(--accent-light); background: var(--accent-softer); border-bottom-color: var(--accent); }
+.ux-tab-panel { display: none; }
+.ux-tab-panel.active { display: block; }
+.ux-tab-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--bg-tertiary); color: var(--text-secondary); }
+.ux-tab.active .ux-tab-badge { background: var(--accent); color: #fff; }
+
+.file-detail-sticky { position: sticky; top: -24px; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin: -8px 0 14px; background: #f8fafb; border: 1px solid var(--border-color); border-radius: 8px; }
+
+.governance-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 20px; }
+.gov-pill { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 12px 16px; background: #fff; border: 1px solid var(--border-color); border-left: 3px solid var(--accent); border-radius: 8px; cursor: pointer; text-align: left; color: var(--text-primary); transition: border-color 120ms ease, background-color 120ms ease; }
+.gov-pill:hover { background: var(--bg-card-hover); border-color: var(--border-accent); }
+.gov-pill-warn { border-left-color: var(--warning); }
+.gov-pill-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.gov-pill-value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+
+.quick-jump-wrap { position: relative; margin-right: 10px; }
+.quick-jump-input { width: 220px; min-height: 38px; padding: 6px 12px; border: 1px solid #cdd8e0; border-radius: 6px; background: #f8fafb; color: var(--text-primary); font-size: 13px; }
+.quick-jump-input:focus { background: #fff; border-color: var(--accent); }
+.quick-jump-dropdown { position: absolute; top: calc(100% + 6px); right: 0; width: 320px; max-height: 320px; overflow-y: auto; background: #fff; border: 1px solid var(--border-color); border-radius: 8px; box-shadow: var(--shadow-md); z-index: 40; display: none; }
+.quick-jump-dropdown.open { display: block; }
+.quick-jump-item { display: flex; flex-direction: column; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border-subtle); background: transparent; text-align: left; cursor: pointer; color: var(--text-primary); }
+.quick-jump-item:hover { background: var(--bg-hover); }
+.quick-jump-item:last-child { border-bottom: 0; }
+
+@media (max-width: 900px) {
+    .governance-strip { grid-template-columns: 1fr; }
+    .quick-jump-wrap { display: none; }
 }

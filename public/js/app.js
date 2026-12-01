@@ -428,6 +428,9 @@ async function loadDashboard() {
                 }
             } catch (e) { /* triage stats optional */ }
         }
+        if (typeof window.loadDashboardGovernanceStrip === 'function' && ['admin', 'team_leader'].includes(currentUser.role)) {
+            window.loadDashboardGovernanceStrip();
+        }
 
         // Officer chart (only for team_leader)
         const chart = $('#officerChart');
@@ -1082,7 +1085,32 @@ async function viewFileDetail(id) {
         const statusLbl = f.status === 'Completed' ? 'Completed' : f.status === 'Cancelled' ? 'Cancelled' : f.is_overdue ? 'Overdue' : 'Active';
         const dateStr = new Date(f.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
+        // Determine canAdvanceCurrent up front so sticky bar and timeline share it
+        let canAdvanceCurrent = false;
+        for (const step of f.steps) {
+            const log = f.step_log.find(l => l.step_id === step.id);
+            if (log && !log.completed_at && currentUser.role === 'team_leader') {
+                canAdvanceCurrent = true;
+            }
+        }
+        const fileReviews = Array.isArray(f.pg5_reviews) ? f.pg5_reviews : [];
+        const openFileReviews = fileReviews.filter(r => ['submitted', 'reviewing', 'returned', 'resubmitted', 'escalated'].includes(r.status));
+
         let html = `
+        <div class="file-detail-sticky">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="pr-number" style="font-size:0.95rem;">${escapeHtml(f.pr_number)}</span>
+                <span class="status-indicator" style="padding:3px 8px; border-radius:4px; background:var(--bg-tertiary);">
+                    <span class="status-dot ${statusDotCls}"></span>
+                    <span>${statusLbl}</span>
+                </span>
+                <span style="font-size:0.84rem; color:var(--text-secondary);">${escHtml(f.current_step_name) || 'None'}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="downloadFileDossier(${f.id}, 'html')">Download Dossier</button>
+                ${canAdvanceCurrent ? `<button type="button" class="btn btn-sm btn-primary" onclick="advanceFile(${f.id})">Advance Step</button>` : ''}
+            </div>
+        </div>
         <div class="modal-meta-grid">
             <div class="meta-box">
                 <span class="meta-label">PR NUMBER</span>
@@ -1113,9 +1141,17 @@ async function viewFileDetail(id) {
                 <span class="meta-label">CURRENT STEP</span>
                 <span class="meta-value">${escHtml(f.current_step_name) || 'None'}</span>
             </div>
+        </div>
+        <div class="ux-tabs" id="fileDetailTabs" role="tablist" aria-label="File detail sections">
+            <button type="button" class="ux-tab active" role="tab" aria-selected="true" data-fd-tab="overview" onclick="switchFileDetailTab('overview', ${f.id})">Timeline &amp; Notes</button>
+            <button type="button" class="ux-tab" role="tab" aria-selected="false" data-fd-tab="compliance" onclick="switchFileDetailTab('compliance', ${f.id})">Compliance &amp; Gates${openFileReviews.length ? `<span class="ux-tab-badge">${openFileReviews.length}</span>` : ''}</button>
+            <button type="button" class="ux-tab" role="tab" aria-selected="false" data-fd-tab="vault" onclick="switchFileDetailTab('vault', ${f.id})">Document Vault</button>
+            <button type="button" class="ux-tab" role="tab" aria-selected="false" data-fd-tab="bots" onclick="switchFileDetailTab('bots', ${f.id})">Review Bots</button>
+            <button type="button" class="ux-tab" role="tab" aria-selected="false" data-fd-tab="bids" onclick="switchFileDetailTab('bids', ${f.id})">Bids &amp; Evaluation</button>
         </div>`;
 
-        // Bids section (only for team_leader or the officer assigned to this file)
+        // ===== Tab 5: Bids & Evaluation =====
+        let bidsTabHtml = '';
         const canManageBids = currentUser.role === 'team_leader' || (currentUser.role === 'officer' && currentUser.id === f.officer_id);
         if (canManageBids || f.status === 'Completed' || f.status === 'Active') {
             let bidActionsHtml = '';
@@ -1144,8 +1180,8 @@ async function viewFileDetail(id) {
                     </div>`;
             }
 
-            html += `
-            <div style="margin: 24px 0 32px; padding: 20px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-tertiary);">
+            bidsTabHtml = `
+            <div style="margin: 8px 0 16px; padding: 20px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-tertiary);">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px;">
                     <div>
                         <h3 style="margin:0; font-size:1.1rem; color:var(--text-primary); display:flex; align-items:center; gap:8px;">
@@ -1164,11 +1200,9 @@ async function viewFileDetail(id) {
             setTimeout(() => renderBidsForFile(f.id, canManageBids && f.can_enter_bids), 0);
         }
 
-        // ===== PG-5 Gate Reviews panel =====
-        const fileReviews = Array.isArray(f.pg5_reviews) ? f.pg5_reviews : [];
-        const openFileReviews = fileReviews.filter(r => ['submitted', 'reviewing', 'returned', 'resubmitted', 'escalated'].includes(r.status));
-        html += `
-        <div style="margin: 20px 0 24px; padding: 16px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-tertiary);">
+        // ===== Tab 2: Compliance & Gates (PG-5 Reviews + Policy Rulepack) =====
+        let complianceTabHtml = `
+        <div style="margin: 8px 0 16px; padding: 16px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-tertiary);">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
                 <h3 style="margin:0; font-size:1rem; color:var(--text-primary);">PG-5 Gate Reviews (${fileReviews.length})</h3>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="$('#modalFileDetail').classList.remove('open'); navigateTo('teamLeadership');">Open PG-5 Workspace</button>
@@ -1191,33 +1225,27 @@ async function viewFileDetail(id) {
             `).join('') : '<div style="font-size:0.88rem; color:var(--text-muted);">No PG-5 gate reviews recorded for this file yet.</div>'}
         </div>`;
 
-        // ===== Policy Rulepack Readiness & Compliance Controls =====
         if (typeof window.renderPolicyReadinessHtml === 'function') {
-            html += window.renderPolicyReadinessHtml(f.id);
+            complianceTabHtml += window.renderPolicyReadinessHtml(f.id);
             setTimeout(() => window.loadPolicyReadiness && window.loadPolicyReadiness(f.id), 0);
         }
 
-        // ===== Document Vault (SHA-256) & Audit Dossier panel =====
+        // ===== Tab 3: Document Vault (SHA-256) & Audit Dossier =====
+        let vaultTabHtml = '';
         if (typeof window.renderVaultSectionHtml === 'function') {
-            html += window.renderVaultSectionHtml(f.id);
+            vaultTabHtml = window.renderVaultSectionHtml(f.id);
             setTimeout(() => window.loadVaultAttachments && window.loadVaultAttachments(f.id), 0);
         }
 
-        // ===== Completeness-Review Bots (Advisory Pre-Screen) =====
+        // ===== Tab 4: Completeness-Review Bots (Advisory Pre-Screen) =====
+        let botsTabHtml = '';
         if (typeof window.renderReviewBotsSectionHtml === 'function') {
-            html += window.renderReviewBotsSectionHtml(f.id);
+            botsTabHtml = window.renderReviewBotsSectionHtml(f.id);
             setTimeout(() => window.loadReviewBotRuns && window.loadReviewBotRuns(f.id), 0);
         }
 
-        // ===== Timeline section with toggle =====
-        // Determine canAdvanceCurrent from step data
-        let canAdvanceCurrent = false;
-        for (const step of f.steps) {
-            const log = f.step_log.find(l => l.step_id === step.id);
-            if (log && !log.completed_at && currentUser.role === 'team_leader') {
-                canAdvanceCurrent = true;
-            }
-        }
+        // ===== Tab 1 (default active): Timeline & Notes =====
+        html += `<div class="ux-tab-panel active" id="fdTabPanel_overview" data-fd-panel="overview">`;
 
         // Build toggle buttons
         html += `
@@ -1325,7 +1353,7 @@ async function viewFileDetail(id) {
             </div>`;
         }
 
-        // Notes section
+        // Notes section (end of Overview tab) + remaining 4 tabs
         const isLeaderOrOfficer = currentUser.role === 'team_leader' || currentUser.role === 'officer';
         html += `
         <div style="margin-top: 24px;">
@@ -1334,7 +1362,12 @@ async function viewFileDetail(id) {
                 <textarea id="fileNotesInput" class="comment-input" style="min-height:90px;" placeholder="Add any notes or comments...">${escHtml(f.notes || '')}</textarea>
                 ${isLeaderOrOfficer ? `<button class="btn-save-comment" onclick="saveFileNotes(${f.id})">Save Notes</button>` : ''}
             </div>
-        </div>`;
+        </div>
+        </div>
+        <div class="ux-tab-panel" id="fdTabPanel_compliance" data-fd-panel="compliance">${complianceTabHtml}</div>
+        <div class="ux-tab-panel" id="fdTabPanel_vault" data-fd-panel="vault">${vaultTabHtml}</div>
+        <div class="ux-tab-panel" id="fdTabPanel_bots" data-fd-panel="bots">${botsTabHtml}</div>
+        <div class="ux-tab-panel" id="fdTabPanel_bids" data-fd-panel="bids">${bidsTabHtml || '<p class="form-hint">No bids available for this file.</p>'}</div>`;
 
         $('#detailBody').innerHTML = html;
         openModal('modalFileDetail');
@@ -4926,6 +4959,7 @@ async function loadTeamLeadership() {
     error.style.display = 'none';
     try {
         if (currentUser.role === 'officer') {
+            if (typeof window.switchTlTab === 'function') window.switchTlTab('reviews');
             const [reviews, files, metadata] = await Promise.all([
                 api('/api/team-leadership/reviews'),
                 loadPg5ActiveFiles(),
