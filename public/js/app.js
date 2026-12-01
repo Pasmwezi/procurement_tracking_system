@@ -1203,6 +1203,12 @@ async function viewFileDetail(id) {
             setTimeout(() => window.loadVaultAttachments && window.loadVaultAttachments(f.id), 0);
         }
 
+        // ===== Completeness-Review Bots (Advisory Pre-Screen) =====
+        if (typeof window.renderReviewBotsSectionHtml === 'function') {
+            html += window.renderReviewBotsSectionHtml(f.id);
+            setTimeout(() => window.loadReviewBotRuns && window.loadReviewBotRuns(f.id), 0);
+        }
+
         // ===== Timeline section with toggle =====
         // Determine canAdvanceCurrent from step data
         let canAdvanceCurrent = false;

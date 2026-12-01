@@ -49,6 +49,7 @@ async function buildFileDossier(db, fileId, generatedBy) {
         attachmentsRes,
         checklistRes,
         activeRulepack,
+        botRunsRes,
         auditRes
     ] = await Promise.all([
         db.query(
@@ -112,6 +113,17 @@ async function buildFileDossier(db, fileId, generatedBy) {
         ),
         getActiveRulepack(db),
         db.query(
+            `SELECT r.id, r.bot_profile, r.checklist_version, r.engine_mode, r.model_id,
+                    r.input_label, r.input_sha256, r.summary_verdict, r.pass_count, r.fail_count,
+                    r.unclear_count, r.findings, r.run_hash_sha256, r.created_at,
+                    u.display_name AS triggered_by_name
+             FROM review_bot_runs r
+             LEFT JOIN users u ON u.id = r.triggered_by
+             WHERE r.file_id = $1
+             ORDER BY r.created_at DESC, r.id DESC`,
+            [fileId]
+        ),
+        db.query(
             `SELECT a.id, a.action, a.entity_type, a.entity_id, a.old_value, a.new_value,
                     a.ip_address, a.created_at, u.display_name AS user_name
              FROM audit_log a
@@ -164,6 +176,7 @@ async function buildFileDossier(db, fileId, generatedBy) {
         contracts: contractsRes.rows,
         attachments: attachmentsRes.rows,
         policy_readiness: policyReadiness,
+        review_bot_runs: botRunsRes.rows,
         audit_log: auditRes.rows
     };
 
@@ -272,6 +285,20 @@ function renderDossierHtml(dossier) {
             </tr>`), 'No checklist items configured.')}
     `) : '';
 
+    const botRuns = dossier.review_bot_runs || [];
+    const botSection = section('10. Completeness-Review Bot Pre-Screens (Advisory Only)', table(
+        ['Bot & Checklist', 'Input & SHA-256', 'Verdict', 'Pass / Fail / Unclear', 'Run Hash & Timestamp'],
+        botRuns.map(b => `
+            <tr>
+                <td><strong>${esc(b.bot_profile)}</strong> (v${esc(b.checklist_version)})<br><small>${esc(b.engine_mode)}</small></td>
+                <td>${esc(b.input_label)}<br><code>${esc(String(b.input_sha256 || '').slice(0, 16))}…</code></td>
+                <td><strong>${esc(b.summary_verdict)}</strong></td>
+                <td>${esc(b.pass_count)} / ${esc(b.fail_count)} / ${esc(b.unclear_count)}</td>
+                <td><code>${esc(String(b.run_hash_sha256 || '').slice(0, 16))}…</code><br><small>${esc(b.triggered_by_name || '—')} · ${fmtDate(b.created_at)}</small></td>
+            </tr>`),
+        'No completeness-review bot runs recorded.'
+    ));
+
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -337,6 +364,7 @@ ${section('6. Contracts, POs & Invoices', table(['Contract #', 'Contractor', 'Te
 ${section('7. Document Vault Manifest (SHA-256)', table(['Category', 'Filename & Version', 'Size', 'SHA-256 Checksum', 'Uploaded'], attachmentRows, 'No vault documents uploaded.'))}
 ${section('8. Audit Trail', table(['Timestamp', 'User', 'Action', 'Entity', 'Details'], auditRows, 'No audit log entries recorded.'))}
 ${policySection}
+${botSection}
 </body>
 </html>`;
 }

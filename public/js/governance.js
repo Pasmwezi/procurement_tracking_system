@@ -349,6 +349,115 @@ async function triggerChasingDispatch(dryRun = true) {
     }
 }
 
+// ===== Horizon 3 Part 1: Embedded Completeness-Review Bots (Advisory Pre-Screen) =====
+function renderReviewBotsSectionHtml(fileId) {
+    return `
+    <div style="margin: 20px 0 24px; padding: 16px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-tertiary);">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+                <h3 style="margin:0; font-size:1rem; color:var(--text-primary);">Completeness-Review Bots (Advisory Pre-Screen)</h3>
+                <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">Returns cited Pass / Fail / Unclear checks stored immutably with SHA-256 hashes. Bots never approve or award.</div>
+            </div>
+        </div>
+        <form id="formReviewBotRun_${fileId}" onsubmit="triggerReviewBotRun(event, ${fileId})" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+            <select id="botProfile_${fileId}" class="select-input" style="max-width:260px;">
+                <option value="sow_completeness">SOW Completeness &amp; Consistency Bot</option>
+                <option value="solicitation_alignment">Solicitation &amp; Evaluation Alignment Bot</option>
+                <option value="insurance_cgl">Insurance &amp; Liability (CGL) Review Bot</option>
+                <option value="policy_compliance">Policy &amp; Integrity Compliance Bot</option>
+            </select>
+            <select id="botAttachment_${fileId}" class="select-input" style="max-width:260px;">
+                <option value="">Scan File Metadata &amp; Notes</option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary">Run Pre-Screen</button>
+        </form>
+        <div id="botRunsList_${fileId}" style="font-size:0.86rem; color:var(--text-muted);">Loading review-bot runs...</div>
+    </div>`;
+}
+
+async function loadReviewBotRuns(fileId) {
+    const listEl = document.getElementById(`botRunsList_${fileId}`);
+    const attSel = document.getElementById(`botAttachment_${fileId}`);
+    if (!listEl) return;
+    try {
+        const [runs, attachments] = await Promise.all([
+            api(`/api/review-bots/files/${fileId}/runs`),
+            api(`/api/vault/files/${fileId}/attachments`)
+        ]);
+        if (attSel && Array.isArray(attachments)) {
+            attSel.innerHTML = '<option value="">Scan File Metadata &amp; Notes</option>' +
+                attachments.map(a => `<option value="${a.id}">${escapeHtml(a.category)}: ${escapeHtml(a.original_filename)} (v${a.version})</option>`).join('');
+        }
+        if (!runs || !runs.length) {
+            listEl.innerHTML = '<div style="color:var(--text-muted);">No completeness-review bot runs recorded for this file yet.</div>';
+            return;
+        }
+        listEl.innerHTML = runs.map(r => {
+            const verdictColor = r.summary_verdict === 'pass'
+                ? 'var(--success)'
+                : (r.summary_verdict === 'fail' ? 'var(--danger)' : 'var(--warning)');
+            const findingsHtml = (r.findings || []).map(f => {
+                const badgeBg = f.verdict === 'pass'
+                    ? 'rgba(16,185,129,0.16)'
+                    : (f.verdict === 'fail' ? 'rgba(239,68,68,0.16)' : 'rgba(245,158,11,0.16)');
+                const badgeFg = f.verdict === 'pass'
+                    ? 'var(--success)'
+                    : (f.verdict === 'fail' ? 'var(--danger)' : 'var(--warning)');
+                return `
+                    <div style="padding:6px 8px; border-top:1px solid var(--border-color); font-size:0.82rem;">
+                        <span class="badge" style="background:${badgeBg}; color:${badgeFg}; text-transform:uppercase;">${escapeHtml(f.verdict)}</span>
+                        <strong style="margin-left:6px; color:var(--text-primary);">${escapeHtml(f.label)}</strong>
+                        ${f.reference ? `<span style="color:var(--text-muted);"> · ${escapeHtml(f.reference)}</span>` : ''}
+                        ${f.evidence ? `<div style="color:var(--text-secondary); margin-top:2px;"><em>“${escapeHtml(f.evidence)}”</em></div>` : ''}
+                        ${f.recommendation ? `<div style="color:var(--warning); margin-top:2px;">Follow-up: ${escapeHtml(f.recommendation)}</div>` : ''}
+                    </div>`;
+            }).join('');
+
+            return `
+            <details style="margin-bottom:8px; border:1px solid var(--border-color); border-radius:var(--radius); background:var(--bg-secondary); padding:8px 12px;">
+                <summary style="cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span>
+                        <strong style="color:var(--text-primary);">${escapeHtml(r.bot_profile)}</strong>
+                        <span style="color:var(--text-muted);"> · ${escapeHtml(r.input_label)}</span>
+                    </span>
+                    <span>
+                        <span class="badge" style="background:${verdictColor}; color:#fff;">${escapeHtml(r.summary_verdict.replace(/_/g, ' '))}</span>
+                        <span style="margin-left:6px; font-size:0.78rem; color:var(--text-muted);">P:${r.pass_count} F:${r.fail_count} U:${r.unclear_count}</span>
+                    </span>
+                </summary>
+                <div style="font-size:0.74rem; color:var(--text-muted); margin:6px 0; font-family:ui-monospace, SFMono-Regular, Menlo, monospace;">
+                    Checklist v${escapeHtml(r.checklist_version)} · ${escapeHtml(r.engine_mode)} · Input SHA-256: ${escapeHtml(String(r.input_sha256 || '').slice(0, 16))}… · Run Hash: ${escapeHtml(String(r.run_hash_sha256 || '').slice(0, 16))}…
+                </div>
+                ${findingsHtml}
+            </details>`;
+        }).join('');
+    } catch (err) {
+        listEl.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function triggerReviewBotRun(event, fileId) {
+    event.preventDefault();
+    const botProfile = document.getElementById(`botProfile_${fileId}`)?.value;
+    const attVal = document.getElementById(`botAttachment_${fileId}`)?.value;
+    try {
+        const res = await api(`/api/review-bots/files/${fileId}/runs`, {
+            method: 'POST',
+            body: JSON.stringify({
+                bot_profile: botProfile,
+                attachment_id: attVal ? Number(attVal) : null
+            })
+        });
+        showToast(`Pre-screen complete: ${res.pass_count} pass, ${res.fail_count} fail, ${res.unclear_count} unclear`);
+        loadReviewBotRuns(fileId);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+window.renderReviewBotsSectionHtml = renderReviewBotsSectionHtml;
+window.loadReviewBotRuns = loadReviewBotRuns;
+window.triggerReviewBotRun = triggerReviewBotRun;
 window.downloadExecutiveBrief = downloadExecutiveBrief;
 window.downloadWeeklyBrief = downloadWeeklyBrief;
 window.downloadOwnerBrief = downloadOwnerBrief;
