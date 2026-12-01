@@ -4939,9 +4939,12 @@ async function loadTeamLeadership() {
         $('#tlOpenActions').textContent = summary.actions.open;
 
         const officerOptions = teamLeadershipOptions(teamLeadershipOfficers);
-        ['tlClassificationOfficer', 'tlCheckinOfficer', 'tlCheckpointOfficer'].forEach(id => {
-            $(`#${id}`).innerHTML = officerOptions;
+        ['tlClassificationOfficer', 'tlCheckinOfficer', 'tlCheckpointOfficer', 'tlBriefOfficer'].forEach(id => {
+            if ($(`#${id}`)) $(`#${id}`).innerHTML = officerOptions;
         });
+        if (typeof window.loadBriefingsAndChasing === 'function') {
+            window.loadBriefingsAndChasing();
+        }
         const teams = [...new Map(teamLeadershipOfficers.filter(o => o.team_id).map(o => [o.team_id, o.team_name || `Team ${o.team_id}`])).entries()];
         $('#tlActionTeam').innerHTML = teams.map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
 

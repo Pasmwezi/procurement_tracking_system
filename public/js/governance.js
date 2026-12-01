@@ -261,6 +261,99 @@ async function updatePolicyChecklistItem(fileId, itemKey, status, selectEl) {
     }
 }
 
+// ===== Horizon 2 Part 2: Briefing Packs & Chasing Queue =====
+async function downloadProtectedFile(path, fallbackFilename) {
+    try {
+        const res = await fetch(`${API}${path}`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || 'Download failed');
+        }
+        const disposition = res.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename="([^"]+)"/);
+        const filename = match ? match[1] : fallbackFilename;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Downloaded ${filename}`);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+function downloadExecutiveBrief(format = 'html') {
+    return downloadProtectedFile(`/api/briefings/executive?format=${encodeURIComponent(format)}`, `executive_brief.${format}`);
+}
+
+function downloadWeeklyBrief(format = 'html') {
+    const officerId = document.getElementById('tlBriefOfficer')?.value;
+    if (!officerId) return showToast('Select an officer first', 'error');
+    return downloadProtectedFile(`/api/briefings/weekly-1on1/${officerId}?format=${encodeURIComponent(format)}`, `weekly_1on1.${format}`);
+}
+
+function downloadOwnerBrief(format = 'html') {
+    const owner = document.getElementById('tlBriefOwner')?.value;
+    if (!owner) return showToast('Select a business owner first', 'error');
+    return downloadProtectedFile(`/api/briefings/business-owner?owner=${encodeURIComponent(owner)}&format=${encodeURIComponent(format)}`, `owner_pack.${format}`);
+}
+
+async function loadBriefingsAndChasing() {
+    const ownerSel = document.getElementById('tlBriefOwner');
+    const chasingEl = document.getElementById('tlChasingSummary');
+    if (!ownerSel && !chasingEl) return;
+    try {
+        const [owners, queue] = await Promise.all([
+            api('/api/briefings/business-owners'),
+            api('/api/briefings/chasing/queue')
+        ]);
+        if (ownerSel && Array.isArray(owners)) {
+            ownerSel.innerHTML = '<option value="">Select business owner</option>' +
+                owners.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
+        }
+        if (chasingEl && queue) {
+            const c = queue.counts;
+            chasingEl.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div>
+                        <strong style="color:var(--text-primary);">Live Chasing Queue:</strong>
+                        <span style="margin-left:8px;">Missing Intake Docs: <strong>${c.missing_docs}</strong></span> ·
+                        <span>Overdue Active Files: <strong>${c.overdue_steps}</strong></span> ·
+                        <span>Expiring Contracts (60d): <strong>${c.expiring_contracts}</strong></span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="triggerChasingDispatch(true)">Preview Chasing Dispatch (Dry Run)</button>
+                </div>
+            `;
+        }
+    } catch (err) {
+        if (chasingEl) chasingEl.textContent = err.message;
+    }
+}
+
+async function triggerChasingDispatch(dryRun = true) {
+    try {
+        const res = await api('/api/briefings/chasing/dispatch', {
+            method: 'POST',
+            body: JSON.stringify({ dry_run: dryRun })
+        });
+        showToast(`Chasing ${dryRun ? 'dry run' : 'dispatch'} logged ${res.dispatched} item(s)${res.suppressed ? ' (outbound suppressed)' : ''}`);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+window.downloadExecutiveBrief = downloadExecutiveBrief;
+window.downloadWeeklyBrief = downloadWeeklyBrief;
+window.downloadOwnerBrief = downloadOwnerBrief;
+window.loadBriefingsAndChasing = loadBriefingsAndChasing;
+window.triggerChasingDispatch = triggerChasingDispatch;
 window.renderPolicyReadinessHtml = renderPolicyReadinessHtml;
 window.loadPolicyReadiness = loadPolicyReadiness;
 window.updatePolicyChecklistItem = updatePolicyChecklistItem;
