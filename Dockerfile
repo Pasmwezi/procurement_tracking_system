@@ -38,7 +38,8 @@ COPY --from=builder /app/routes ./routes
 COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/services ./services
 
-# Keep code and dependencies root-owned/read-only while running the service unprivileged.
+# Keep code and dependencies root-owned/read-only while ensuring unprivileged user `node` can read them regardless of host umask.
+RUN chmod a+r /app/package*.json && chmod -R a+rX /app/server.js /app/config /app/db /app/middleware /app/public /app/routes /app/scripts /app/services
 USER node
 
 # Expose standard port
