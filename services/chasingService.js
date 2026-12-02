@@ -1,6 +1,7 @@
 /* global URL, fetch, AbortSignal */
 const crypto = require('crypto');
 const { isStepOverdue } = require('./slaDeadline');
+const { buildTeamsAdaptiveCard } = require('./m365Service');
 
 const CHASING_EVENT_TYPES = Object.freeze(['missing_docs', 'overdue_step', 'expiring_contract']);
 
@@ -158,7 +159,9 @@ async function dispatchChasingItems(db, { items, triggeredBy, dryRun = false }) 
                 continue;
             }
 
-            const body = JSON.stringify({ event: item.event_type, data: item, dispatched_at: new Date().toISOString() });
+            const body = hook.payload_format === 'teams_adaptive_card'
+                ? JSON.stringify(buildTeamsAdaptiveCard(item))
+                : JSON.stringify({ event: item.event_type, data: item, dispatched_at: new Date().toISOString() });
             const sig = signWebhookPayload(body, hook.secret_hmac);
             let status = 'sent';
             let responseCode = null;

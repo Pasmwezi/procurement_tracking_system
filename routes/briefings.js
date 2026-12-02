@@ -177,7 +177,8 @@ router.get('/chasing/webhooks', async (req, res) => {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Administrator access required' });
     try {
         const result = await pool.query(
-            `SELECT id, name, target_url, event_types, (secret_hmac IS NOT NULL AND secret_hmac <> '') AS has_secret,
+            `SELECT id, name, target_url, event_types, payload_format,
+                    (secret_hmac IS NOT NULL AND secret_hmac <> '') AS has_secret,
                     is_active, created_at, updated_at
              FROM chasing_webhooks ORDER BY id ASC`
         );
@@ -207,20 +208,24 @@ router.post('/chasing/webhooks', async (req, res) => {
     const secret = typeof req.body?.secret_hmac === 'string' && req.body.secret_hmac.trim()
         ? req.body.secret_hmac.trim()
         : null;
+    const payloadFormat = String(req.body?.payload_format || 'json').trim();
+    if (!['json', 'teams_adaptive_card'].includes(payloadFormat)) {
+        return res.status(400).json({ error: 'payload_format must be json or teams_adaptive_card' });
+    }
 
     try {
         const inserted = await pool.query(
-            `INSERT INTO chasing_webhooks (name, target_url, event_types, secret_hmac, created_by)
-             VALUES ($1, $2, $3, $4, $5)
-             RETURNING id, name, target_url, event_types, (secret_hmac IS NOT NULL) AS has_secret, is_active, created_at`,
-            [name, targetUrl, eventTypes, secret, req.user.id]
+            `INSERT INTO chasing_webhooks (name, target_url, event_types, secret_hmac, payload_format, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id, name, target_url, event_types, payload_format, (secret_hmac IS NOT NULL) AS has_secret, is_active, created_at`,
+            [name, targetUrl, eventTypes, secret, payloadFormat, req.user.id]
         );
         await logAction({
             userId: req.user.id,
             action: 'chasing_webhook.create',
             entityType: 'chasing_webhook',
             entityId: inserted.rows[0].id,
-            newValue: { name, target_url: targetUrl, event_types: eventTypes },
+            newValue: { name, target_url: targetUrl, event_types: eventTypes, payload_format: payloadFormat },
             ipAddress: req.ip
         });
         res.status(201).json(inserted.rows[0]);

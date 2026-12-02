@@ -773,6 +773,44 @@
                 <div id="tlAuditChainStatus" style="margin-bottom:12px; font-size:0.84rem; color:var(--text-muted);"></div>
                 <div id="tlForecastBody" style="font-size:0.88rem; color:var(--text-muted);">Loading capacity forecast...</div>
             </div>
+
+            <div class="card" style="margin-top:20px;padding:20px;" data-roles="admin team_leader">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+                    <div>
+                        <h2 style="margin:0;">Microsoft 365 Integration (Zero-Admin-Consent)</h2>
+                        <p class="form-hint" style="margin:4px 0 0;">Subscribe to live SLA &amp; contract deadlines in Outlook/Teams Calendar, or post Adaptive Cards to a Teams channel via Teams Workflows.</p>
+                    </div>
+                </div>
+                <div style="padding:12px; border:1px solid var(--border-color); border-radius:var(--radius); background:var(--bg-tertiary); margin-bottom:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <div>
+                            <strong style="font-size:0.9rem;">Outlook / Teams Calendar Subscription (.ics)</strong>
+                            <div id="m365CalStatus" style="font-size:0.82rem; color:var(--text-muted); margin-top:2px;">Checking subscription status...</div>
+                        </div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-sm btn-primary" onclick="generateM365CalendarFeed()">Generate / Rotate Feed URL</button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="revokeM365CalendarFeed()">Revoke</button>
+                        </div>
+                    </div>
+                    <div id="m365CalUrlBox" style="display:none; margin-top:10px; gap:8px; align-items:center; flex-wrap:wrap;">
+                        <input type="text" id="m365CalUrlInput" class="text-input" readonly style="flex:1; min-width:260px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:0.8rem;">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="copyM365CalendarUrl()">Copy URL</button>
+                    </div>
+                </div>
+                <div style="padding:12px; border:1px solid var(--border-color); border-radius:var(--radius); background:var(--bg-tertiary);">
+                    <strong style="font-size:0.9rem;">Microsoft Teams Workflows Webhook (Adaptive Cards)</strong>
+                    <div class="form-hint" style="margin:4px 0 10px;">In Teams: Channel &rarr; Workflows &rarr; <em>Post to a channel when a webhook request is received</em> &rarr; paste the HTTPS URL below (admin only).</div>
+                    <form id="formM365TeamsWebhook" onsubmit="registerTeamsWebhook(event)" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;" data-roles="admin">
+                        <input type="text" id="m365TeamsName" class="text-input" placeholder="Channel label (e.g. Procurement Alerts)" style="max-width:220px;" required>
+                        <input type="url" id="m365TeamsUrl" class="text-input" placeholder="https://prod-xx.logic.azure.com/workflows/..." style="flex:1; min-width:240px;" required>
+                        <button type="submit" class="btn btn-sm btn-primary">Save Teams Webhook</button>
+                    </form>
+                    <div style="margin-top:8px;">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="previewTeamsAdaptiveCard()">Preview Adaptive Card JSON</button>
+                    </div>
+                    <pre id="m365TeamsPreview" style="display:none; margin-top:8px; padding:10px; border-radius:var(--radius); background:var(--bg-secondary); border:1px solid var(--border-color); font-size:0.75rem; max-height:220px; overflow:auto;"></pre>
+                </div>
+            </div>
             </div>
 
             <div class="ux-tab-panel" id="tlTabPanel_reviews" data-tl-panel="reviews">
@@ -2041,8 +2079,8 @@
 
     <script src="/vendor/xlsx.full.min.js"></script>
     <script src="/js/clientPayloads.js?v=1.0"></script>
-    <script src="/js/app.js?v=5.9"></script>
-    <script src="/js/governance.js?v=1.6"></script>
+    <script src="/js/app.js?v=5.10"></script>
+    <script src="/js/governance.js?v=1.7"></script>
     <script src="/js/i18n.js?v=1.0"></script>
     <script src="/js/workspace.js"></script>
 </body>

@@ -1107,6 +1107,7 @@ async function viewFileDetail(id) {
                 <span style="font-size:0.84rem; color:var(--text-secondary);">${escHtml(f.current_step_name) || 'None'}</span>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="downloadFileOutlookIcs(${f.id})">Add to Outlook (.ics)</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="downloadFileDossier(${f.id}, 'html')">Download Dossier</button>
                 ${canAdvanceCurrent ? `<button type="button" class="btn btn-sm btn-primary" onclick="advanceFile(${f.id})">Advance Step</button>` : ''}
             </div>

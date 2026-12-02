@@ -26,6 +26,7 @@ const briefingsRouter = require('./routes/briefings');
 const reviewBotsRouter = require('./routes/reviewBots');
 const contractAdminRouter = require('./routes/contractAdmin');
 const intelligenceRouter = require('./routes/intelligence');
+const m365Router = require('./routes/m365');
 const { validatePg5Schema, recordSchemaRevision } = require('./services/schemaReadiness');
 const { ensureDefaultRulepack } = require('./services/policyRulepacks');
 
@@ -100,6 +101,7 @@ app.use('/api/briefings', requireAuth, requireRole('admin', 'team_leader'), brie
 app.use('/api/review-bots', requireAuth, requireRole('admin', 'team_leader', 'officer'), reviewBotsRouter);
 app.use('/api/contract-admin', requireAuth, requireRole('admin', 'team_leader', 'officer'), contractAdminRouter);
 app.use('/api/intelligence', requireAuth, requireRole('admin', 'team_leader'), intelligenceRouter);
+app.use('/api/m365', m365Router);
 
 // Manual SLA check trigger (team_leader only)
 app.post('/api/sla-check', requireAuth, requireRole('team_leader'), async (req, res) => {
@@ -410,6 +412,15 @@ async function start() {
         await pool.query(v11Migration);
         await pool.query(
             `INSERT INTO schema_migrations(revision) VALUES('v11-audit-chain')
+             ON CONFLICT (revision) DO NOTHING`
+        );
+        const v12Migration = fs.readFileSync(
+            path.join(__dirname, 'db', 'migrate-v12-m365-tier1.sql'),
+            'utf8'
+        );
+        await pool.query(v12Migration);
+        await pool.query(
+            `INSERT INTO schema_migrations(revision) VALUES('v12-m365-tier1')
              ON CONFLICT (revision) DO NOTHING`
         );
         console.log('✅ Migrations applied');

@@ -27,10 +27,21 @@ function renderVaultSectionHtml(fileId) {
             <button type="submit" class="btn btn-sm btn-secondary">Upload Document</button>
         </form>
         <div id="vaultList_${fileId}" style="font-size:0.88rem; color:var(--text-muted);">Loading documents...</div>
+        <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-color);">
+            <h4 style="margin:0 0 8px; font-size:0.92rem; color:var(--text-primary);">SharePoint / OneDrive Reference Links</h4>
+            <form id="formExternalLink_${fileId}" onsubmit="addExternalDocumentLink(event, ${fileId})" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+                <select id="extLinkCat_${fileId}" class="select-input" style="max-width:160px;">${categoryOptions}</select>
+                <input type="text" id="extLinkTitle_${fileId}" class="text-input" placeholder="Document title" style="max-width:200px;" required>
+                <input type="url" id="extLinkUrl_${fileId}" class="text-input" placeholder="https://tenant.sharepoint.com/..." style="flex:1; min-width:220px;" required>
+                <button type="submit" class="btn btn-sm btn-secondary">Attach Link</button>
+            </form>
+            <div id="extLinksList_${fileId}" style="font-size:0.86rem; color:var(--text-muted);">Loading external links...</div>
+        </div>
     </div>`;
 }
 
 async function loadVaultAttachments(fileId) {
+    loadExternalDocumentLinks(fileId);
     const container = document.getElementById(`vaultList_${fileId}`);
     if (!container) return;
     try {
@@ -342,6 +353,7 @@ async function loadBriefingsAndChasing() {
             `;
         }
         loadCapacityForecast();
+        loadM365CalendarStatus();
     } catch (err) {
         if (chasingEl) chasingEl.textContent = err.message;
     }
@@ -536,6 +548,162 @@ window.switchFileDetailTab = switchFileDetailTab;
 window.switchTlTab = switchTlTab;
 window.loadDashboardGovernanceStrip = loadDashboardGovernanceStrip;
 window.initQuickJump = initQuickJump;
+
+// ===== Microsoft 365 Tier 1 (Outlook .ics, SharePoint/OneDrive Links, Teams Adaptive Cards) =====
+function downloadFileOutlookIcs(fileId) {
+    return downloadProtectedFile(`/api/m365/files/${fileId}/calendar.ics`, `file_${fileId}_deadline.ics`);
+}
+
+async function loadM365CalendarStatus() {
+    const statusEl = document.getElementById('m365CalStatus');
+    if (!statusEl) return;
+    try {
+        const s = await api('/api/m365/calendar/subscription');
+        statusEl.textContent = s.active
+            ? `Active subscription token (last rotated ${new Date(s.rotated_at).toLocaleDateString()}).`
+            : 'No active Outlook subscription token yet. Click Generate to create one.';
+    } catch (err) {
+        statusEl.textContent = err.message;
+    }
+}
+
+async function generateM365CalendarFeed() {
+    try {
+        const data = await api('/api/m365/calendar/token', { method: 'POST' });
+        const box = document.getElementById('m365CalUrlBox');
+        const input = document.getElementById('m365CalUrlInput');
+        if (input) input.value = data.feed_url;
+        if (box) box.style.display = 'flex';
+        showToast('Outlook calendar feed URL generated');
+        loadM365CalendarStatus();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function revokeM365CalendarFeed() {
+    try {
+        await api('/api/m365/calendar/token', { method: 'DELETE' });
+        const box = document.getElementById('m365CalUrlBox');
+        if (box) box.style.display = 'none';
+        showToast('Outlook calendar feed revoked');
+        loadM365CalendarStatus();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function copyM365CalendarUrl() {
+    const input = document.getElementById('m365CalUrlInput');
+    if (!input?.value) return;
+    try {
+        await navigator.clipboard.writeText(input.value);
+        showToast('Calendar feed URL copied');
+    } catch (_err) {
+        input.select();
+        showToast('Select and copy the URL from the box');
+    }
+}
+
+async function registerTeamsWebhook(event) {
+    event.preventDefault();
+    const name = document.getElementById('m365TeamsName')?.value?.trim();
+    const targetUrl = document.getElementById('m365TeamsUrl')?.value?.trim();
+    if (!name || !targetUrl) return;
+    try {
+        await api('/api/briefings/chasing/webhooks', {
+            method: 'POST',
+            body: JSON.stringify({
+                name,
+                target_url: targetUrl,
+                payload_format: 'teams_adaptive_card'
+            })
+        });
+        document.getElementById('m365TeamsName').value = '';
+        document.getElementById('m365TeamsUrl').value = '';
+        showToast('Teams Adaptive Card webhook saved');
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function previewTeamsAdaptiveCard() {
+    const pre = document.getElementById('m365TeamsPreview');
+    if (!pre) return;
+    try {
+        const card = await api('/api/m365/teams/preview', { method: 'POST', body: JSON.stringify({}) });
+        pre.textContent = JSON.stringify(card, null, 2);
+        pre.style.display = 'block';
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function loadExternalDocumentLinks(fileId) {
+    const container = document.getElementById(`extLinksList_${fileId}`);
+    if (!container) return;
+    try {
+        const links = await api(`/api/m365/files/${fileId}/links`);
+        if (!links || !links.length) {
+            container.innerHTML = '<div style="color:var(--text-muted);">No SharePoint / OneDrive links attached yet.</div>';
+            return;
+        }
+        const canDelete = currentUser && ['admin', 'team_leader'].includes(currentUser.role);
+        container.innerHTML = links.map(l => `
+            <div style="padding:8px 10px; border:1px solid var(--border-color); border-radius:var(--radius); margin-bottom:6px; background:var(--bg-secondary); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div>
+                    <span class="badge">${escapeHtml(l.provider)}</span>
+                    <span class="badge" style="margin-left:4px;">${escapeHtml(l.category)}</span>
+                    <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" style="margin-left:6px; font-weight:600; color:var(--accent-light);">${escapeHtml(l.title)}</a>
+                </div>
+                ${canDelete ? `<button type="button" class="btn btn-sm btn-secondary" onclick="deleteExternalDocumentLink(${l.id}, ${fileId})" style="color:var(--danger);">Remove</button>` : ''}
+            </div>
+        `).join('');
+    } catch (err) {
+        container.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function addExternalDocumentLink(event, fileId) {
+    event.preventDefault();
+    const category = document.getElementById(`extLinkCat_${fileId}`)?.value || 'Other';
+    const title = document.getElementById(`extLinkTitle_${fileId}`)?.value?.trim();
+    const url = document.getElementById(`extLinkUrl_${fileId}`)?.value?.trim();
+    if (!title || !url) return;
+    try {
+        await api(`/api/m365/files/${fileId}/links`, {
+            method: 'POST',
+            body: JSON.stringify({ category, title, url })
+        });
+        document.getElementById(`extLinkTitle_${fileId}`).value = '';
+        document.getElementById(`extLinkUrl_${fileId}`).value = '';
+        showToast('External document link attached');
+        loadExternalDocumentLinks(fileId);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function deleteExternalDocumentLink(linkId, fileId) {
+    try {
+        await api(`/api/m365/links/${linkId}`, { method: 'DELETE' });
+        showToast('External link removed');
+        loadExternalDocumentLinks(fileId);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+window.downloadFileOutlookIcs = downloadFileOutlookIcs;
+window.loadM365CalendarStatus = loadM365CalendarStatus;
+window.generateM365CalendarFeed = generateM365CalendarFeed;
+window.revokeM365CalendarFeed = revokeM365CalendarFeed;
+window.copyM365CalendarUrl = copyM365CalendarUrl;
+window.registerTeamsWebhook = registerTeamsWebhook;
+window.previewTeamsAdaptiveCard = previewTeamsAdaptiveCard;
+window.loadExternalDocumentLinks = loadExternalDocumentLinks;
+window.addExternalDocumentLink = addExternalDocumentLink;
+window.deleteExternalDocumentLink = deleteExternalDocumentLink;
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initQuickJump);
