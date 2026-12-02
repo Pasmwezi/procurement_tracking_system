@@ -92,7 +92,10 @@ test('UX reorganization adds tabbed File Detail, tabbed PG-5 workspace, governan
     assert.match(html, /id="quickJumpInput"/);
     assert.match(html, /id="dashboardGovernanceStrip"/);
     assert.match(html, /id="tlWorkspaceTabs"/);
+    assert.match(html, /\/css\/workspace\.css\?v=/);
     assert.match(appJs, /id="fileDetailTabs"/);
     assert.match(appJs, /class="file-detail-sticky"/);
+    assert.match(govJs, /\/api\/briefings\/chasing\/queue/);
+    assert.match(govJs, /summary\?\.reviews/);
     assert.doesNotMatch(govJs, /window\.prompt\(/);
 });

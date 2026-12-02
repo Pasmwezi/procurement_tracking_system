@@ -457,14 +457,14 @@ async function loadDashboardGovernanceStrip() {
     try {
         const [summary, chasing, forecast] = await Promise.all([
             api('/api/team-leadership/management-summary').catch(() => null),
-            api('/api/briefings/chasing-queue').catch(() => null),
+            api('/api/briefings/chasing/queue').catch(() => null),
             api('/api/intelligence/forecast').catch(() => null)
         ]);
-        if (pendingEl && summary?.totals) {
-            pendingEl.textContent = summary.totals.pending_reviews ?? 0;
+        if (pendingEl && summary?.reviews) {
+            pendingEl.textContent = summary.reviews.pending ?? 0;
         }
         if (chasingEl && chasing?.counts) {
-            chasingEl.textContent = (chasing.counts.missing_docs || 0) + (chasing.counts.overdue_steps || 0) + (chasing.counts.expiring_contracts || 0);
+            chasingEl.textContent = chasing.counts.total ?? ((chasing.counts.missing_docs || 0) + (chasing.counts.overdue_steps || 0) + (chasing.counts.expiring_contracts || 0));
         }
         if (upcomingEl && forecast?.summary) {
             upcomingEl.textContent = forecast.summary.upcoming_14d_deadlines ?? 0;
